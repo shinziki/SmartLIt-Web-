@@ -15,7 +15,7 @@ const teamZoneClass = { 'High load': 'text-danger-sa', Elevated: 'text-warn', Un
 const fmt = (n, p = 1) => (n == null ? '—' : Number(n).toFixed(p))
 const readinessEl = (r) => <Badge color={readinessBadge[r]} dot>{r}</Badge>
 const fatigueEl = (f) => (
-  <span title={f.factors.map((x) => `${x.label}: ${x.points}/${x.max} — ${x.detail}`).join(String.fromCharCode(10))}>
+  <span title={(f.components || f.factors).map((x) => `${x.label}: ${x.points != null ? `${x.points}/${x.max}` : 'no data'} — ${x.detail}`).join(String.fromCharCode(10))}>
     <Badge color={FATIGUE_LEVELS[f.level].badge} dot>{f.score != null ? `${f.score} · ${f.label}` : f.label}</Badge>
   </span>
 )
@@ -257,7 +257,8 @@ function AthleteDetail({ a, d }) {
   const meters = sum('meters')
   const bmi = a.height_cm && a.weight_kg ? a.weight_kg / (a.height_cm / 100) ** 2 : null
   const training = (d.progress || []).some((p) => p.athlete_id === a.id && isLiveNow(p, Date.now()))
-  const topFactors = [...(a.fatigue.factors || [])].sort((x, y) => y.points / y.max - x.points / x.max).slice(0, 3)
+  // All five indicators, in a fixed order; ones without data say so instead of being hidden
+  const fatigueParts = a.fatigue.components || []
 
   return (
     <div className="py-2">
@@ -288,21 +289,28 @@ function AthleteDetail({ a, d }) {
             <dl className="sa-kv">
               <dt>Readiness</dt><dd>{readinessEl(a.readiness)}</dd>
               <dt>ACWR</dt><dd className={a.acwr != null ? teamZoneClass[readinessOf(a.acwr)] || '' : ''}>{a.acwr != null ? fmt(a.acwr, 2) : `building baseline (${a.baselineDays}/28 days)`}</dd>
-              <dt>Acute load</dt><dd>{fmt(a.acute)} AU <span className="sa-card-sub">last 7 days</span></dd>
-              <dt>Chronic load</dt><dd>{fmt(a.chronic)} AU <span className="sa-card-sub">weekly avg, 28 days</span></dd>
+              <dt>Acute load</dt><dd>{fmt(a.acute)} AU/day <span className="sa-card-sub">avg, last 7 days</span></dd>
+              <dt>Chronic load</dt><dd>{fmt(a.chronic)} AU/day <span className="sa-card-sub">avg, last 28 days</span></dd>
               <dt>Trend</dt><dd>{a.trend === 'rising' ? <span className="text-warn"><i className="bi bi-arrow-up-right me-1" />Rising</span> : 'Steady'}</dd>
               <dt>Fatigue</dt><dd>{fatigueEl(a.fatigue)}</dd>
               <dt>Advice</dt><dd>{a.focus}</dd>
             </dl>
-            {topFactors.length > 0 && (
+            {fatigueParts.length > 0 && (
               <div className="mt-2">
                 <div className="sa-card-sub mb-1">What drives the fatigue score</div>
-                {topFactors.map((f) => (
-                  <div key={f.key || f.label} className="mb-1">
-                    <div className="d-flex justify-content-between small"><span>{f.label}</span><span className="sa-card-sub">{f.points}/{f.max}</span></div>
-                    <div className="progress sa-lv-progress" role="progressbar" aria-label={f.label} aria-valuenow={f.points} aria-valuemin={0} aria-valuemax={f.max}>
-                      <div className="progress-bar" style={{ width: `${Math.round((f.points / f.max) * 100)}%` }} />
+                {fatigueParts.map((f) => (
+                  <div key={f.key} className="mb-1" title={f.detail}>
+                    <div className="d-flex justify-content-between small">
+                      <span className={f.points == null ? 'text-muted' : ''}>{f.label}</span>
+                      <span className="sa-card-sub">{f.points != null ? `${f.points}/${f.max}` : 'no data'}</span>
                     </div>
+                    {f.points != null ? (
+                      <div className="progress sa-lv-progress" role="progressbar" aria-label={f.label} aria-valuenow={f.points} aria-valuemin={0} aria-valuemax={f.max}>
+                        <div className="progress-bar" style={{ width: `${Math.round((f.points / f.max) * 100)}%` }} />
+                      </div>
+                    ) : (
+                      <div className="sa-card-sub small">{f.detail}</div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -859,14 +867,14 @@ export function LoadFatigue({ d }) {
       <div className="sa-card p-3">
         <div className="table-responsive">
           <table className="table sa-table">
-            <thead><tr><th>Athlete</th><th>Acute (7d)</th><th>Chronic (28d avg/wk)</th><th>ACWR</th><th>Trend</th><th>Readiness</th><th>Fatigue</th><th>Training recommendation</th></tr></thead>
+            <thead><tr><th>Athlete</th><th>Acute (AU/day, 7d)</th><th>Chronic (AU/day, 28d)</th><th>ACWR</th><th>Trend</th><th>Readiness</th><th>Fatigue</th><th>Training recommendation</th></tr></thead>
             <tbody>
               {d.roster.length === 0 && <Empty cols={8} text="No athletes registered yet." />}
               {d.roster.map((a) => (
                 <tr key={a.id}>
                   <td><div className="d-flex align-items-center gap-2"><Avatar ini={a.ini} src={a.photo} small />{a.short}</div></td>
-                  <td>{fmt(a.acute)} AU</td>
-                  <td>{fmt(a.chronic)} AU</td>
+                  <td>{fmt(a.acute)}</td>
+                  <td>{fmt(a.chronic)}</td>
                   <td className="fw-semibold">{fmt(a.acwr, 2)}</td>
                   <td>{trendEl(a.trend)}</td>
                   <td>{readinessEl(a.readiness)}</td>

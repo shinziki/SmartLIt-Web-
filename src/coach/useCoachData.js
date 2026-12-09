@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { acwrOf, computeFatigue, historyDaysOf, toFatigueRow } from './fatigue'
+import { acwrOf, computeFatigue, historyDaysOf, loadWindowsOf, manilaDaysAgo, toFatigueRow } from './fatigue'
 
 const DAY = 86400000
 /** Background refresh while the portal is open (new alerts reach the bell). */
@@ -71,22 +71,24 @@ export function sessionEnded(s, now = Date.now()) {
 /** Derive everything the coach pages display from the raw Supabase rows. */
 export function derive({ athletes, sessions, metrics, injuries = [], progress = [] }, cfg = DEFAULT_SETTINGS) {
   const now = Date.now()
-  const A = cfg.acuteDays * DAY
-  const C = cfg.chronicDays * DAY
   const stamp = (m) => new Date(m.completed_at || m.created_at).getTime()
   const inRange = (m, from, to) => stamp(m) >= from && stamp(m) <= to
 
   const roster = athletes.map((a) => {
     const mine = metrics.filter((m) => m.athlete_id === a.id)
-    const acute = mine.filter((m) => inRange(m, now - A, now)).reduce((s, m) => s + (+m.player_load_au || 0), 0)
-    const chronicTotal = mine.filter((m) => inRange(m, now - C, now)).reduce((s, m) => s + (+m.player_load_au || 0), 0)
-    const chronic = chronicTotal / (cfg.chronicDays / cfg.acuteDays)
-    // Same 28-day rule as the mobile app: no ACWR until a full chronic window of history
     const rows = mine.map(toFatigueRow)
+    // Calendar-day windows in Asia/Manila, the same ones ACWR uses (fatigue.js). acute and
+    // chronic are daily averages (AU/day), as in the mobile app; load7 is the 7-day total.
+    const win = loadWindowsOf(rows, now, cfg.acuteDays, cfg.chronicDays)
+    const acute = win.acuteLoad
+    const chronic = win.chronicLoad
+    // Same 28-day rule as the mobile app: no ACWR until a full chronic window of history
     const acwr = acwrOf(rows, now, cfg.acuteDays, cfg.chronicDays)
     const baselineDays = Math.min(historyDaysOf(rows, now), cfg.chronicDays)
-    const prior = mine.filter((m) => inRange(m, now - 2 * A, now - A)).reduce((s, m) => s + (+m.player_load_au || 0), 0)
-    const trend = acute > prior * 1.1 && acute > 0 ? 'rising' : 'steady'
+    // The acute window before this one (days acuteDays .. 2·acuteDays − 1 ago)
+    const prior = rows.filter((r) => { const ago = manilaDaysAgo(r.t, now); return r.t <= now && ago >= cfg.acuteDays && ago < 2 * cfg.acuteDays })
+      .reduce((s, r) => s + r.load, 0)
+    const trend = win.acuteTotal > prior * 1.1 && win.acuteTotal > 0 ? 'rising' : 'steady'
     const rd = acwr == null && mine.length > 0 ? 'Building baseline' : readinessOf(acwr, cfg)
     const fatigue = computeFatigue(rows, now, acwr)
     return {
@@ -96,10 +98,10 @@ export function derive({ athletes, sessions, metrics, injuries = [], progress = 
       short: `${a.firstName?.[0] || ''}. ${a.lastName}`,
       ini: initials(a),
       age: ageOf(a.birthdate),
-      sessionsWk: mine.filter((m) => inRange(m, now - 7 * DAY, now)).length,
+      sessionsWk: rows.filter((r) => r.t <= now && manilaDaysAgo(r.t, now) < cfg.acuteDays).length,
       totalSessions: mine.length,
       avgLoad: mine.length ? mine.reduce((s, m) => s + (+m.player_load_au || 0), 0) / mine.length : 0,
-      load7: acute, acute, chronic, acwr, baselineDays, trend, readiness: rd, fatigue,
+      load7: win.acuteTotal, acute, chronic, acwr, baselineDays, trend, readiness: rd, fatigue,
       focus: fatigue.level === 'high' || fatigue.level === 'moderate'
         ? fatigue.recommendation
         : { 'High load': 'Reduce load', Elevated: 'Monitor closely', Undertraining: 'Build load gradually', 'No data': 'Record a session', 'Building baseline': `Building baseline (day ${baselineDays}/${cfg.chronicDays})` }[rd] || 'Normal progression',

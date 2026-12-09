@@ -18,9 +18,9 @@ export const keyOf = (r) => `${r.session_id}:${r.athlete_id}`
 
 /**
  * Progress rows (and, with `withAttendees`, check-ins) for the given sessions, kept current
- * through realtime. A slow poll covers a dropped realtime connection.
+ * through realtime. A poll every 10 s (was 30 s) covers a dropped realtime connection.
  */
-export function useLiveSessions(sessionIds, { withAttendees = false, pollMs = 30_000 } = {}) {
+export function useLiveSessions(sessionIds, { withAttendees = false, pollMs = 10_000 } = {}) {
   const ids = [...new Set((sessionIds || []).map(Number).filter((n) => Number.isFinite(n)))].sort((a, b) => a - b)
   const idsKey = ids.join(',')
   const [st, setSt] = useState({ loading: ids.length > 0, progress: [], attendees: [], failed: false })
@@ -141,7 +141,12 @@ export function presenceOf(att, p, now) {
   if (p.boundary_status === 'outside') {
     return ['Outside venue', 'red', p.boundary_meters != null ? `${p.boundary_meters} m from center` : null, true]
   }
-  if (p.live_on_wrist === false) return ['Watch off wrist', 'red', 'not counting', true]
+  if (p.live_on_wrist === false) {
+    // Locked (taken off: the phone is asking for a face check) vs. a loose strap losing skin
+    // contact for a moment during jumps, which only holds the count until it reads "on" again
+    const locked = p.verify_status === 'checking'
+    return locked ? ['Watch off wrist', 'red', 'not counting', true] : ['Check watch fit', 'amber', 'loose contact', true]
+  }
   if (p.live_watch_connected === false) return ['Watch out of range', 'amber', 'watch recording on its own', true]
   if (p.live_paused) return ['Resting / paused', 'blue', drill, false]
   return ['Training now', 'green', drill, false]

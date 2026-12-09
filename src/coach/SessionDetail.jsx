@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { LiveAthletes, showsLive } from './LiveAthlete'
 import { supabase } from '../supabaseClient'
 import { Avatar, Badge, PageHeader, StatRow } from './ui'
-import { clockOf, liveSeconds, presenceOf, useLiveSessions, useNow } from './liveData'
+import { clockOf, isLiveNow, lastSeen, liveSeconds, presenceOf, useLiveSessions, useNow } from './liveData'
 import { dayKey, metricsForSession } from './useCoachData'
 import { cleanTime, longDate, statusBadge } from './format'
 
@@ -166,7 +166,13 @@ export function SessionDetail({ d, session: s, onBack, onEdit, onDelete }) {
     const prog = progByAthlete[r.athleteId]
     let result
     const pres = prog?.status === 'in_progress' ? presenceOf(att, prog, now) : null
-    if (r.rec && (!att || att.status === 'declined')) {
+    // Training again after a saved run (e.g. ended on the locked watch, then restarted): the
+    // live status wins, so an earlier run's "Ended early" isn't shown as the athlete's result
+    // while their reps are still coming in. The earlier run stays in the row's details.
+    const savedAt = r.rec ? new Date(r.rec.completed_at || r.rec.created_at).getTime() || 0 : 0
+    if (r.rec && pres && isLiveNow(prog, now) && lastSeen(prog) > savedAt) {
+      result = [pres[0], pres[1], pres[2]]
+    } else if (r.rec && (!att || att.status === 'declined')) {
       // A result with no check-in: saved to this session by mistake by older app builds
       result = [`${(ENDED[r.rec.end_reason] || ['Recorded'])[0]} · no check-in`, 'amber']
     } else if (r.rec) result = ENDED[r.rec.end_reason] || ['Recorded', 'green']
