@@ -440,7 +440,7 @@ function AthleteModal({ a, d, onClose }) {
   )
 }
 
-export function Athletes({ d, teams, onChanged }) {
+export function Athletes({ d, teams, onChanged, onTeams }) {
   const [gender, setGender] = useState('All')
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase().replace(/^#/, '')
@@ -455,6 +455,9 @@ export function Athletes({ d, teams, onChanged }) {
   return (
     <>
       <PageHeader crumb="Athletes" title="Roster">
+        <button type="button" className="btn btn-outline-success text-nowrap" onClick={onTeams}>
+          <i className="bi bi-people me-1" />Teams
+        </button>
         <input className="form-control sa-select" style={{ maxWidth: 220 }} placeholder="Search name, team or #number" value={query} onChange={(e) => setQuery(e.target.value)} />
         <Select value={gender} onChange={setGender} options={genders.map((g) => ({ value: g, label: g === 'All' ? 'Filter: All genders' : g }))} />
       </PageHeader>

@@ -163,7 +163,7 @@ export default function CoachApp({ user, onLogout }) {
 
   const views = shown && {
     dashboard: <Dashboard d={shown} go={select} />,
-    athletes: <Athletes d={shown} teams={teams} onChanged={() => { reload(); teamsState.reload() }} />,
+    athletes: <Athletes onTeams={() => select('teams')} d={shown} teams={teams} onChanged={() => { reload(); teamsState.reload() }} />,
     sessions: <Sessions d={shown} user={user} onChanged={reload} />,
     load: <LoadFatigue d={shown} />,
     analytics: <Analytics d={shown} />,
