@@ -484,3 +484,6 @@ body:has(.coach-app[data-theme="dark"]) { background: #0d131a; }
 
 /* Edit / delete in the sessions table */
 .sa-row-btn { padding: 0.15rem 0.5rem; font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
+
+.sa-profile-portrait { margin-top: -36px; }
+.sa-profile-portrait .sa-avatar { width: 58px; height: 58px; border: 2px solid var(--bs-body-bg); border-radius: 50%; }

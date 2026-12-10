@@ -3,16 +3,14 @@ import { supabase } from '../supabaseClient'
 import { PageHeader } from './ui'
 import { createTeam, newTeamCode, renameTeam } from './coachTeams'
 
-export function TeamPhotos({ team, version = 0 }) {
-  const [images, setImages] = useState({})
+export function TeamBanner({ team, version = 0 }) {
+  const [banner, setBanner] = useState(null)
   const id = team.id
   useEffect(() => {
     let active = true
     async function load() {
-      const paths = ['banner', 'profile'].map(kind => id + '/' + kind)
-      const { data } = await supabase.storage.from('team-banners').createSignedUrls(paths, 3600)
-      if (active) setImages(Object.fromEntries((data || []).filter(i => i.path && i.signedUrl && !i.error)
-        .map(i => [i.path, i.signedUrl + '&v=' + version])))
+      const { data } = await supabase.storage.from('team-banners').createSignedUrl(id + '/banner', 3600)
+      if (active) setBanner(data?.signedUrl ? { id, url: data.signedUrl + '&v=' + version } : null)
     }
     load()
     const timer = setInterval(load, 45 * 60 * 1000)
@@ -20,10 +18,7 @@ export function TeamPhotos({ team, version = 0 }) {
   }, [id, version])
   return <div aria-hidden="true" className="mb-2">
     <div className="rounded bg-body-secondary overflow-hidden" style={{ height: 'clamp(6rem, 14vw, 12rem)' }}>
-      {images[id + '/banner'] && <img className="w-100 h-100 object-fit-cover" src={images[id + '/banner']} alt="" />}
-    </div>
-    <div className="rounded-circle bg-body-tertiary border overflow-hidden position-relative ms-3" style={{ width: 58, height: 58, marginTop: -29 }}>
-      {images[id + '/profile'] && <img className="w-100 h-100 object-fit-cover" src={images[id + '/profile']} alt="" />}
+      {banner?.id === id && <img className="w-100 h-100 object-fit-cover" src={banner.url} alt="" />}
     </div>
   </div>
 }
@@ -39,12 +34,12 @@ export function Teams({ t, onOpen, picker = false, onSettings }) {
     setBusy(true); setError(''); setNotice('')
     try { await fn() } catch (err) { setError(err.message) } finally { setBusy(false) }
   }
-  function upload(team, kind, file) {
+  function upload(team, file) {
     if (!file) return
     run(async () => {
       if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024)
         throw new Error('Choose a JPG, PNG, or WebP photo up to 5 MB.')
-      const { error } = await supabase.storage.from('team-banners').upload(team.id + '/' + kind, file, { upsert: true, cacheControl: '0', contentType: file.type })
+      const { error } = await supabase.storage.from('team-banners').upload(team.id + '/banner', file, { upsert: true, cacheControl: '0', contentType: file.type })
       if (error) throw error
       setVersion(Date.now()); setNotice('Photo updated for ' + team.name + '.')
     })
@@ -59,18 +54,18 @@ export function Teams({ t, onOpen, picker = false, onSettings }) {
     {t.teams?.length === 0 && <p>Create your first team to start adding athletes.</p>}
     <div className="row g-3 justify-content-center mb-4">
       {(t.teams || []).map(team => {
-        const heading = <><TeamPhotos team={team} version={version} /><strong>{team.name}</strong>
+        const heading = <><TeamBanner team={team} version={version} /><strong>{team.name}</strong>
           <div className="small text-muted">{team.athleteCount} {team.athleteCount === 1 ? 'athlete' : 'athletes'}</div></>
         return <div className="col-12 col-sm-6 col-xl-4" key={team.id}>
           {picker ? <button className="sa-card p-3 w-100 text-start text-body" onClick={() => onOpen(team.id)}>
             {heading}<span className="text-success">View athletes &rarr;</span>
           </button> : <fieldset disabled={busy} className="sa-card p-3 h-100">
             {heading}
-            {['profile', 'banner'].map(kind => <label key={kind} className="form-label small mt-2 d-block">
-              {kind === 'profile' ? 'Team profile photo' : 'Team banner photo'}
+            <label className="form-label small mt-2 d-block">
+              Team banner photo
               <input type="file" className="form-control form-control-sm" accept="image/jpeg,image/png,image/webp"
-                onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; upload(team, kind, file) }} />
-            </label>)}
+                onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; upload(team, file) }} />
+            </label>
             <p>Team code <strong>{team.joinCode}</strong></p>
             <div className="d-flex flex-wrap gap-2">
               <button className="btn btn-sm btn-outline-secondary" onClick={() => run(async () => { await navigator.clipboard.writeText(team.joinCode); setNotice('Code copied.') })}>Copy code</button>

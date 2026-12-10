@@ -1,4 +1,4 @@
-import { TeamPhotos } from './Teams'
+import { TeamBanner } from './Teams'
 import { useEffect, useRef, useState } from 'react'
 import { PageHeader, StatRow, Badge, Avatar } from './ui'
 import { FATIGUE_LEVELS } from './fatigue'
@@ -402,16 +402,18 @@ export function Athletes({ d, teams, team, onChanged, onTeams }) {
   const [openId, setOpenId] = useState(null)
   const openAthlete = d.roster.find((a) => a.id === openId) || null
   if (openAthlete) return <>
-    {team && <TeamPhotos team={team} />}
+    {team && <TeamBanner team={team} />}
+    <div className="sa-profile-portrait position-relative ms-3 mb-2">
+      <Avatar ini={openAthlete.ini} src={openAthlete.photo} />
+    </div>
     <PageHeader crumb={team?.name || 'Athletes'} title={openAthlete.name}>
       <button className="btn btn-outline-success" onClick={() => setOpenId(null)}>Back to roster</button>
     </PageHeader>
-    <Avatar ini={openAthlete.ini} src={openAthlete.photo} />
     <AthleteDetail a={openAthlete} d={d} />
   </>
   return (
     <>
-      {team && <TeamPhotos team={team} />}
+      {team && <TeamBanner team={team} />}
       <PageHeader crumb="Athletes" title={team?.name || 'Roster'}>
         <button type="button" className="btn btn-outline-success text-nowrap" onClick={onTeams}>
           <i className="bi bi-people me-1" />Teams
