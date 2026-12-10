@@ -150,7 +150,9 @@ export function derive({ athletes, sessions, metrics, injuries = [], progress = 
     const present = new Set(recs.map((r) => r.athlete_id)).size
     // Completed only when someone has a result for it; over with nobody recorded: Not attended
     const status = recs.length ? 'Completed' : sessionEnded(s, now) ? 'Not attended' : 'Upcoming'
-    return { ...s, present, recorded: recs.length, status }
+    const finishTimes = recs.map((r) => Date.parse(r.completed_at)).filter(Number.isFinite)
+    const latestFinish = finishTimes.length ? Math.max(...finishTimes) : null
+    return { ...s, present, recorded: recs.length, status, latestFinish }
   })
 
   return {

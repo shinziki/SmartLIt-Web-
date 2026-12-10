@@ -312,7 +312,7 @@ export function SessionDetail({ d, session: s, onBack, onEdit, onDelete }) {
           <table className="table sa-table sa-nowrap">
             <thead>
               <tr>
-                <th>Athlete</th><th>Check-in</th><th>Result</th><th>Time</th>
+                <th>Athlete</th><th>Check-in</th><th>Result</th><th>Time</th><th title="When the athlete's session ended (saved with their result)">Finished</th>
                 <th title="Effort rating (RPE) × minutes: the load used for ACWR">Session load</th>
                 <th title="Movement measured by the watch's accelerometer">Watch load</th>
                 <th>RPE</th><th>Steps</th><th>Distance</th><th>HR avg / max</th><th>Jumps</th><th>Sprints</th><th>Identity</th><th aria-label="Details" />
@@ -320,7 +320,7 @@ export function SessionDetail({ d, session: s, onBack, onEdit, onDelete }) {
             </thead>
             <tbody>
               {rows.length === 0 && (
-                <tr><td colSpan={14} className="text-center text-muted py-4">No athletes on the roster yet.</td></tr>
+                <tr><td colSpan={15} className="text-center text-muted py-4">No athletes on the roster yet.</td></tr>
               )}
               {rows.map((r) => {
                 const a = rosterById[r.athleteId]
@@ -362,6 +362,8 @@ export function SessionDetail({ d, session: s, onBack, onEdit, onDelete }) {
                         )}
                       </td>
                       <td style={{ fontVariantNumeric: 'tabular-nums' }}>{r.rec ? mmss(r.rec.total_seconds) : r.prog?.status === 'in_progress' ? clockOf(liveSeconds(r.prog, now)) : '—'}</td>
+                      {/* Finished time, as in the mobile app's roster ("Finished 3:42 PM") */}
+                      <td style={{ fontVariantNumeric: 'tabular-nums' }}>{r.rec ? clock(r.rec.completed_at || r.rec.created_at) : '—'}</td>
                       <td className="fw-semibold">{r.rec ? fmt(r.rec.player_load_au) : '—'}</td>
                       <td>{r.rec ? fmt(r.rec.watch_load_au) : r.prog?.status === 'in_progress' ? fmt(r.prog.player_load_au) : '—'}</td>
                       <td>{r.rec && num(r.rec.session_rpe) != null ? `${fmt(r.rec.session_rpe, 0)}/10` : '—'}</td>
@@ -407,7 +409,7 @@ export function SessionDetail({ d, session: s, onBack, onEdit, onDelete }) {
                     </tr>
                     {isOpen && (
                       <tr className="sa-subrow">
-                        <td colSpan={14}>
+                        <td colSpan={15}>
                           {breakdown.length > 0 && <DrillBreakdown items={breakdown} rec={r.rec} />}
                           {attempts.length > 0 && <OtherAttempts items={attempts} />}
                         </td>
@@ -434,7 +436,7 @@ function OtherAttempts({ items }) {
       <div className="sa-card-sub mb-2">Other attempts at this session (not counted in the row above)</div>
       <table className="table sa-table sa-nowrap mb-0">
         <thead>
-          <tr><th>Recorded</th><th>Result</th><th>Time</th><th>Session load</th><th>Watch load</th><th>RPE</th><th>Steps</th><th>Jumps</th></tr>
+          <tr><th>Finished</th><th>Result</th><th>Time</th><th>Session load</th><th>Watch load</th><th>RPE</th><th>Steps</th><th>Jumps</th></tr>
         </thead>
         <tbody>
           {items.map((m) => {
@@ -463,7 +465,7 @@ function DrillBreakdown({ items, rec }) {
   return (
     <div className="sa-breakdown">
       <div className="d-flex flex-wrap gap-3 sa-card-sub mb-2">
-        <span>Recorded {clock(rec.completed_at || rec.created_at)}</span>
+        <span>Finished {clock(rec.completed_at || rec.created_at)}</span>
         {rec.watch_name && <span><i className="bi bi-smartwatch me-1" />{rec.watch_name}</span>}
         {num(rec.calories_burned) > 0 && <span>{rec.calories_burned} kcal</span>}
         {num(rec.max_speed_kmh) > 0 && <span>top speed {fmt(rec.max_speed_kmh)} km/h</span>}

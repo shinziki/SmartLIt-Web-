@@ -6,7 +6,7 @@ import { moveAthleteToTeam, removeAthleteFromTeam } from './coachTeams'
 import { cleanTime, locationLabel, niceDate, statusBadge } from './format'
 import { SessionDetail } from './SessionDetail'
 import { LiveNow } from './LiveNow'
-import { isLiveNow } from './liveData'
+import { isLiveNow, useNow } from './liveData'
 import { AddSession } from './AddSession'
 import { supabase } from '../supabaseClient'
 
@@ -347,11 +347,12 @@ function AthleteDetail({ a, d }) {
             ) : (
               <div className="table-responsive">
                 <table className="table sa-table sa-nowrap mb-0">
-                  <thead><tr><th>Date</th><th>Session</th><th>Duration</th><th>Load</th><th>RPE</th><th>HR avg / max</th><th>Distance</th><th>Jumps</th></tr></thead>
+                  <thead><tr><th>Date</th><th>Finished</th><th>Session</th><th>Duration</th><th>Load</th><th>RPE</th><th>HR avg / max</th><th>Distance</th><th>Jumps</th></tr></thead>
                   <tbody>
                     {mine.slice(0, 5).map((m) => (
                       <tr key={m.id}>
                         <td>{longDay(m.completed_at || m.created_at)}</td>
+                        <td>{timeOf(m.completed_at)}</td>
                         <td>{m.session_title || 'Session'}</td>
                         <td>{minsOf(m.total_seconds)}</td>
                         <td className="fw-semibold">{fmt(m.player_load_au)} AU</td>
@@ -575,6 +576,10 @@ function ConfirmDeleteSession({ session, busy, error, onCancel, onConfirm }) {
 export function Sessions({ d, user, onChanged }) {
   const months = [...new Set(d.sessionRows.map((s) => s.date?.slice(0, 7)))].filter(Boolean)
   const [month, setMonth] = useState('all')
+  // Upcoming / Past, as in the mobile app (Mobile/app/coach/sessions.tsx)
+  const [view, setView] = useState('upcoming')
+  // Re-evaluated every 30 s so a session moves to Past once its end time passes
+  const now = useNow(30000)
 
   // Detail view: its own address, so the browser's Back button returns to the list and a
   // reload keeps the session open
@@ -735,15 +740,14 @@ export function Sessions({ d, user, onChanged }) {
   }
 
   const inMonth = d.sessionRows.filter((s) => month === 'all' || s.date?.startsWith(month))
-  // Upcoming first, the next one on top; then the ones that are over, the most recent on top
-  // (sessionRows is already most recent first)
-  const rows = [
-    ...inMonth.filter((s) => !sessionEnded(s)).reverse(),
-    ...inMonth.filter((s) => sessionEnded(s)),
-  ]
+  // Upcoming: the next one on top. Past: the most recent on top (sessionRows is already
+  // most recent first, by date then start time)
+  const upcoming = inMonth.filter((s) => !sessionEnded(s, now)).reverse()
+  const pastRows = inMonth.filter((s) => sessionEnded(s, now))
+  const rows = view === 'upcoming' ? upcoming : pastRows
   const monthLabel = (m) => new Date(m + '-01T00:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
   const rosterSize = d.roster.length
-  const done = rows.filter((s) => s.status === 'Completed')
+  const done = inMonth.filter((s) => s.status === 'Completed')
   const avgAtt = done.length && rosterSize ? Math.round((done.reduce((s, r) => s + r.present, 0) / (done.length * rosterSize)) * 100) : 0
   return (
     <>
@@ -773,11 +777,23 @@ export function Sessions({ d, user, onChanged }) {
         { label: 'Total sessions', value: d.sessions.length, note: 'created by coaches' },
       ]} />
       <div className="sa-card p-3">
+        <div className="btn-group mb-3" role="group" aria-label="Upcoming or past sessions">
+          <button type="button" className={`btn btn-sm ${view === 'upcoming' ? 'btn-success' : 'btn-outline-secondary'}`}
+            aria-pressed={view === 'upcoming'} onClick={() => setView('upcoming')}>
+            <i className="bi bi-calendar-event me-1" />Upcoming sessions ({upcoming.length})
+          </button>
+          <button type="button" className={`btn btn-sm ${view === 'past' ? 'btn-success' : 'btn-outline-secondary'}`}
+            aria-pressed={view === 'past'} onClick={() => setView('past')}>
+            <i className="bi bi-calendar-check me-1" />Past sessions ({pastRows.length})
+          </button>
+        </div>
         <div className="table-responsive">
           <table className="table sa-table">
-            <thead><tr><th>Date</th><th>Session</th><th>Venue</th><th>Time</th><th>Duration</th><th>Attendance</th><th>Status</th><th className="text-end">Actions</th></tr></thead>
+            <thead><tr><th>Date</th><th>Session</th><th>Venue</th><th>Scheduled time</th><th>Latest athlete finish</th><th>Duration</th><th>Attendance</th><th>Status</th><th className="text-end">Actions</th></tr></thead>
             <tbody>
-              {rows.length === 0 && <Empty cols={8} text="No sessions yet." />}
+              {rows.length === 0 && (
+                <Empty cols={9} text={d.sessionRows.length === 0 ? 'No sessions yet.' : view === 'upcoming' ? 'Nothing scheduled.' : 'No past sessions.'} />
+              )}
               {rows.map((s) => (
                 <tr key={s.id} className="sa-row-link" onClick={() => openSession(s.id)}>
                   <td>{niceDate(s.date)}</td>
@@ -791,7 +807,7 @@ export function Sessions({ d, user, onChanged }) {
                   {/* Own clicks: they don't open the session */}
                   <td className="text-end text-nowrap" onClick={(e) => e.stopPropagation()}>
                     <div className="d-inline-flex align-items-center gap-1">
-                      {sessionEnded(s) ? (
+                      {sessionEnded(s, now) ? (
                         <span className="d-inline-block" title="Sessions that are over can’t be edited">
                           <button type="button" className="btn btn-sm btn-outline-secondary sa-row-btn" disabled aria-label={`Edit ${s.title} (over)`}>
                             <i className="bi bi-pencil me-1" />Edit
