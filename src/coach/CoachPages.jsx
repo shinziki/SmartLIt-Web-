@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { TeamPhotos } from './Teams'
+import { useEffect, useRef, useState } from 'react'
 import { PageHeader, StatRow, Badge, Avatar } from './ui'
 import { FATIGUE_LEVELS } from './fatigue'
 import { readinessBadge, readinessOf, acwrBarClass, metricsForSession, saveJerseyNumber, sessionEnded, JERSEY_NUMBER_PATTERN } from './useCoachData'
@@ -389,58 +390,7 @@ function AthleteDetail({ a, d }) {
   )
 }
 
-/**
- * One athlete's details in a window centred on the screen, over a dark backdrop.
- * Closes with ✕, Esc or a click outside.
- */
-function AthleteModal({ a, d, onClose }) {
-  const closeRef = useRef(null)
-
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    // The page behind doesn't scroll while the window is open
-    const overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    const back = document.activeElement
-    closeRef.current?.focus()
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = overflow
-      if (back && typeof back.focus === 'function') back.focus()
-    }
-  }, [onClose])
-
-  return (
-    <>
-      <div className="modal d-block sa-athlete-modal" role="dialog" aria-modal="true" aria-labelledby="athlete-modal-title" tabIndex={-1}
-        onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-        <div className="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl">
-          <div className="modal-content">
-            <div className="modal-header gap-3">
-              <span className="sa-avatar sa-avatar-lg flex-shrink-0">
-                {a.photo ? <img src={a.photo} alt="" className="sa-avatar-img" /> : a.ini}
-              </span>
-              <div className="flex-grow-1" style={{ minWidth: 0 }}>
-                <h2 className="modal-title fs-5 fw-bold" id="athlete-modal-title">{a.name}</h2>
-                <div className="small text-muted">
-                  {[a.username && `@${a.username}`, a.jersey_number != null && a.jersey_number !== '' && `#${a.jersey_number}`, a.team, a.position].filter(Boolean).join(' · ') || 'Athlete'}
-                </div>
-              </div>
-              <button ref={closeRef} type="button" className="btn-close ms-1" aria-label="Close" onClick={onClose} />
-            </div>
-            <div className="modal-body">
-              <AthleteDetail a={a} d={d} />
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="modal-backdrop show sa-modal-backdrop" />
-    </>
-  )
-}
-
-export function Athletes({ d, teams, onChanged, onTeams }) {
+export function Athletes({ d, teams, team, onChanged, onTeams }) {
   const [gender, setGender] = useState('All')
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase().replace(/^#/, '')
@@ -451,10 +401,18 @@ export function Athletes({ d, teams, onChanged, onTeams }) {
   // The athlete whose details are open in the centred window
   const [openId, setOpenId] = useState(null)
   const openAthlete = d.roster.find((a) => a.id === openId) || null
-  const closeAthlete = useCallback(() => setOpenId(null), [])
+  if (openAthlete) return <>
+    {team && <TeamPhotos team={team} />}
+    <PageHeader crumb={team?.name || 'Athletes'} title={openAthlete.name}>
+      <button className="btn btn-outline-success" onClick={() => setOpenId(null)}>Back to roster</button>
+    </PageHeader>
+    <Avatar ini={openAthlete.ini} src={openAthlete.photo} />
+    <AthleteDetail a={openAthlete} d={d} />
+  </>
   return (
     <>
-      <PageHeader crumb="Athletes" title="Roster">
+      {team && <TeamPhotos team={team} />}
+      <PageHeader crumb="Athletes" title={team?.name || 'Roster'}>
         <button type="button" className="btn btn-outline-success text-nowrap" onClick={onTeams}>
           <i className="bi bi-people me-1" />Teams
         </button>
@@ -479,7 +437,7 @@ export function Athletes({ d, teams, onChanged, onTeams }) {
                 <tr key={a.id}>
                   <td><JerseyCell athlete={a} roster={d.roster} onSaved={onChanged} /></td>
                   <td>
-                    <button type="button" className="sa-linkbtn d-flex align-items-center gap-2 text-start" onClick={open} aria-haspopup="dialog">
+                    <button type="button" className="sa-linkbtn d-flex align-items-center gap-2 text-start" onClick={open}>
                       <Avatar ini={a.ini} src={a.photo} small />
                       <div><span className="fw-semibold">{a.name}</span><div className="small text-muted">{a.username}</div></div>
                     </button>
@@ -500,7 +458,7 @@ export function Athletes({ d, teams, onChanged, onTeams }) {
                   <td className="text-warn fw-semibold">{fmt(a.avgLoad)} AU</td>
                   <td>{readinessEl(a.readiness)}</td>
                   <td className="text-end">
-                    <button className="sa-expand" aria-haspopup="dialog" aria-label={`Show details for ${a.name}`} onClick={open}>
+                    <button className="sa-expand" aria-label={`Show details for ${a.name}`} onClick={open}>
                       <i className="bi bi-chevron-right" />
                     </button>
                   </td>
@@ -511,7 +469,6 @@ export function Athletes({ d, teams, onChanged, onTeams }) {
           </table>
         </div>
       </div>
-      {openAthlete && <AthleteModal a={openAthlete} d={d} onClose={closeAthlete} />}
     </>
   )
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { acwrOf, computeFatigue, historyDaysOf, loadWindowsOf, manilaDaysAgo, toFatigueRow } from './fatigue'
 
@@ -197,13 +197,15 @@ export async function saveJerseyNumber(athleteId, jerseyNumber) {
 export function useCoachData(cfg = DEFAULT_SETTINGS, teamId = null) {
   const [state, setState] = useState({ loading: true, error: null, raw: null })
 
+  const latest = useRef(0)
   // `silent`: background refresh (no spinner; a failed one keeps the data on screen)
   const load = useCallback(async (opts) => {
+    const request = ++latest.current
     const silent = opts?.silent === true
     if (!silent) setState((s) => ({ ...s, loading: true, error: null }))
     if (teamId == null) {
       // No team yet (or none chosen): nothing to show
-      return setState({ loading: false, error: null, raw: { athletes: [], sessions: [], metrics: [], injuries: [], progress: [] } })
+      return setState({ teamId, loading: false, error: null, raw: { athletes: [], sessions: [], metrics: [], injuries: [], progress: [] } })
     }
     const athleteCols = 'id, firstName, middleName, lastName, username, birthdate, gender, email, role'
     const profileCols = 'team_id, team, position, height_cm, weight_kg, injury_consent'
@@ -225,6 +227,7 @@ export function useCoachData(cfg = DEFAULT_SETTINGS, teamId = null) {
     let a = a0
     if (isMissingColumn(a.error)) a = await supabase.from('tbl_athletes').select(`${athleteCols}, jersey_number`).eq('team_id', teamId).order('lastName')
     if (isMissingColumn(a.error)) a = await supabase.from('tbl_athletes').select(athleteCols).eq('team_id', teamId).order('lastName')
+    if (request !== latest.current) return
     const error = a.error || s.error || m.error
     if (error) {
       if (silent) return
@@ -252,7 +255,7 @@ export function useCoachData(cfg = DEFAULT_SETTINGS, teamId = null) {
     const onTeam = new Set(athletes.map((x) => Number(x.id)))
     const mine = (rows) => (rows || []).filter((r) => onTeam.has(Number(r.athlete_id)))
     setState({
-      loading: false,
+      teamId, loading: false,
       error: null,
       raw: {
         athletes, sessions: s.data || [], metrics: mine(m.data),
@@ -272,5 +275,5 @@ export function useCoachData(cfg = DEFAULT_SETTINGS, teamId = null) {
     return () => clearInterval(t)
   }, [load])
 
-  return { ...state, reload: load, data: state.raw ? { ...state.raw, ...derive(state.raw, cfg) } : null }
+  return { ...state, reload: load, data: state.teamId === teamId && state.raw ? { ...state.raw, ...derive(state.raw, cfg) } : null }
 }

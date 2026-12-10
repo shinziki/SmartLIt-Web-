@@ -142,7 +142,9 @@ export default function CoachApp({ user, onLogout }) {
   // Bumped on every menu click: the page starts fresh (e.g. "Sessions" while a session's
   // details are open goes back to the list)
   const [navKey, setNavKey] = useState(0)
+  const [showRoster, setShowRoster] = useState(false)
   const select = (id) => {
+    setShowRoster(false)
     if (window.location.hash) window.history.replaceState(null, '', window.location.pathname + window.location.search)
     setNavKey((k) => k + 1)
     setPage(id)
@@ -153,6 +155,7 @@ export default function CoachApp({ user, onLogout }) {
   const known = navGroups.some((g) => g.items.some((i) => i.id === page)) ? page : 'dashboard'
   // A coach without a team starts on Teams & codes (athletes need a code to join)
   const current = teams && teams.length === 0 && known !== 'settings' && known !== 'watch-recordings' && known !== 'backup' ? 'teams' : known
+  const pickingTeam = current === 'athletes' && !showRoster
   const shown = data
 
   // Tab title: the open page (it was left at "Sign In", which browsers also print on reports)
@@ -163,7 +166,7 @@ export default function CoachApp({ user, onLogout }) {
 
   const views = shown && {
     dashboard: <Dashboard d={shown} go={select} />,
-    athletes: <Athletes onTeams={() => select('teams')} d={shown} teams={teams} onChanged={() => { reload(); teamsState.reload() }} />,
+    athletes: <Athletes key={activeTeamId} team={activeTeam} onTeams={() => select('athletes')} d={shown} teams={teams} onChanged={() => { reload(); teamsState.reload() }} />,
     sessions: <Sessions d={shown} user={user} onChanged={reload} />,
     load: <LoadFatigue d={shown} />,
     analytics: <Analytics d={shown} />,
@@ -171,7 +174,7 @@ export default function CoachApp({ user, onLogout }) {
     reports: <Reports d={shown} user={user} />,
     settings: <Settings user={user} onLogout={logout} />,
   }
-  const openTeam = (teamId) => { teamsState.setActiveTeamId(teamId); select('athletes') }
+  const openTeam = (teamId) => { teamsState.setActiveTeamId(teamId); select('athletes'); setShowRoster(true) }
 
   return (
     <div className="coach-app" ref={rootRef} data-theme={mode} data-bs-theme={mode}>
@@ -248,13 +251,14 @@ export default function CoachApp({ user, onLogout }) {
               <button className="btn btn-sm btn-outline-danger" onClick={reload}>Retry</button>
             </div>
           )}
+          {pickingTeam && <Teams picker t={teamsState} onOpen={openTeam} onSettings={() => select('teams')} />}
           {current === 'teams' && <Fragment key={navKey}><Teams t={teamsState} onOpen={openTeam} /></Fragment>}
           {current === 'watch-recordings' && <Fragment key={navKey}><WatchRecordings /></Fragment>}
           {current === 'backup' && <Fragment key={navKey}><Backup onRestored={() => { reload(); teamsState.reload() }} /></Fragment>}
-          {!standalone.has(current) && !data && loading && (
+          {!pickingTeam && !standalone.has(current) && !data && loading && (
             <div className="text-center py-5 text-muted"><div className="spinner-border text-success mb-2" /><div>Loading team data…</div></div>
           )}
-          {!standalone.has(current) && shown && <Fragment key={navKey}>{views[current]}</Fragment>}
+          {!pickingTeam && !standalone.has(current) && shown && <Fragment key={navKey}>{views[current]}</Fragment>}
         </main>
       </div>
     </div>
