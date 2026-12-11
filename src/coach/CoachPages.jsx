@@ -390,14 +390,47 @@ function AthleteDetail({ a, d }) {
   )
 }
 
+function AccountAction({ athlete, onChanged }) {
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const archived = !!athlete.archived_at
+  async function update() {
+    const name = athlete.name || [athlete.firstName, athlete.lastName].join(' ')
+    const message = archived ? `Restore sign-in for ${name}?` : `Archive ${name}? They will be signed out and their history will be kept.`
+    if (!window.confirm(message)) return
+    setBusy(true)
+    try {
+      const params = { p_athlete_id: athlete.id }
+      if (!archived) params.p_reason = reason
+      const { error } = await supabase.rpc(archived ? 'restore_athlete' : 'archive_athlete', params)
+      if (error) throw error
+      await onChanged()
+    } catch (err) {
+      window.alert(err.message || 'Could not update the account.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <div className="d-flex gap-1 align-items-center">
+    {!archived && <select className="form-select form-select-sm" aria-label="Archive reason" value={reason} onChange={(e) => setReason(e.target.value)}>
+      <option value="">Archive reason</option><option value="graduated">Graduated</option>
+      <option value="season_finished">Season finished</option><option value="withdrawn">Withdrawn</option>
+    </select>}
+    <button className="btn btn-outline-secondary btn-sm" disabled={busy || (!archived && !reason)} onClick={update}>{archived ? 'Restore' : 'Archive'}</button>
+  </div>
+}
+
 export function Athletes({ d, teams, team, onChanged, onTeams, openId, onOpen, onBack }) {
+  const [status, setStatus] = useState('active')
   const [gender, setGender] = useState('All')
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase().replace(/^#/, '')
-  const rows = d.roster
+  const inactive = status === 'archived'
+  const accounts = inactive ? d.archived.map((a) => ({ ...a, name: [a.firstName, a.lastName].join(' ') })) : d.roster
+  const rows = accounts
     .filter((a) => gender === 'All' || a.gender === gender)
     .filter((a) => !q || a.name.toLowerCase().includes(q) || (a.username || '').toLowerCase().includes(q) || (a.team || '').toLowerCase().includes(q) || a.jersey_number === q)
-  const genders = ['All', ...new Set(d.roster.map((a) => a.gender).filter(Boolean))]
+  const genders = ['All', ...new Set(accounts.map((a) => a.gender).filter(Boolean))]
   // The athlete whose details are open in the centred window
   const openAthlete = d.roster.find((a) => a.id === openId) || null
   if (openAthlete) return <>
@@ -418,6 +451,7 @@ export function Athletes({ d, teams, team, onChanged, onTeams, openId, onOpen, o
           <i className="bi bi-people me-1" />Teams
         </button>
         <input className="form-control sa-select" style={{ maxWidth: 220 }} placeholder="Search name, team or #number" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <Select value={status} onChange={(value) => { setStatus(value); setGender('All') }} options={[{ value: 'active', label: 'Active accounts' }, { value: 'archived', label: 'Inactive (archived)' }]} />
         <Select value={gender} onChange={setGender} options={genders.map((g) => ({ value: g, label: g === 'All' ? 'Filter: All genders' : g }))} />
       </PageHeader>
       <StatRow items={[
@@ -428,10 +462,16 @@ export function Athletes({ d, teams, team, onChanged, onTeams, openId, onOpen, o
       ]} />
       <div className="sa-card p-3">
         <div className="table-responsive">
-          <table className="table sa-table">
-            <thead><tr><th>#</th><th>Athlete</th><th>Team</th><th>Position</th><th>Ht / Wt</th><th>Gender</th><th>Age</th><th>Injuries</th><th>Sessions</th><th>Avg load</th><th>Readiness</th><th aria-label="Details" /></tr></thead>
+          {inactive ? <table className="table sa-table">
+            <thead><tr><th>Athlete</th><th>Archived</th><th>Reason</th><th>Team</th><th>Account</th></tr></thead>
+            <tbody>{!rows.length && <Empty cols={5} text="No inactive accounts found." />}{rows.map((a) => <tr key={a.id}>
+              <td>{a.name}</td><td>{new Date(a.archived_at).toLocaleDateString()}</td><td>{a.archive_reason?.replaceAll('_', ' ')}</td>
+              <td><TeamCell athlete={a} teams={teams} onSaved={onChanged} /></td><td><AccountAction athlete={a} onChanged={onChanged} /></td>
+            </tr>)}</tbody>
+          </table> : <table className="table sa-table">
+            <thead><tr><th>#</th><th>Athlete</th><th>Team</th><th>Position</th><th>Ht / Wt</th><th>Gender</th><th>Age</th><th>Injuries</th><th>Sessions</th><th>Avg load</th><th>Readiness</th><th>Account</th><th aria-label="Details" /></tr></thead>
             <tbody>
-              {rows.length === 0 && <Empty cols={12} text="No athletes found." />}
+              {rows.length === 0 && <Empty cols={13} text="No athletes found." />}
               {rows.map((a) => {
                 const open = () => onOpen(a.id)
                 return (
@@ -457,7 +497,7 @@ export function Athletes({ d, teams, team, onChanged, onTeams, openId, onOpen, o
                   </td>
                   <td>{a.totalSessions}</td>
                   <td className="text-warn fw-semibold">{fmt(a.avgLoad)} AU</td>
-                  <td>{readinessEl(a.readiness)}</td>
+                  <td>{readinessEl(a.readiness)}</td><td><AccountAction athlete={a} onChanged={onChanged} /></td>
                   <td className="text-end">
                     <button className="sa-expand" aria-label={`Show details for ${a.name}`} onClick={open}>
                       <i className="bi bi-chevron-right" />
@@ -467,7 +507,7 @@ export function Athletes({ d, teams, team, onChanged, onTeams, openId, onOpen, o
                 )
               })}
             </tbody>
-          </table>
+          </table>}
         </div>
       </div>
     </>
@@ -483,18 +523,9 @@ const addingFromHash = () => window.location.hash === ADD_HASH
 /** The session being edited, from the address (#edit-session-12), or null. */
 const editIdFromHash = () => (window.location.hash.match(/^#edit-session-(\d+)$/) || [])[1] || null
 
-/**
- * Deletes a session with its check-ins and live progress. Athletes' recorded results stay in
- * their history (the database unlinks them from the session). Throws a readable error.
- */
 async function deleteSessionRow(id) {
-  // Progress rows aren't removed by the database itself; check-ins are, but older databases
-  // may lack that rule, so both are cleared first (best effort)
-  await supabase.from('tbl_session_progress').delete().eq('session_id', id)
-  await supabase.from('tbl_session_attendees').delete().eq('session_id', id)
-  const { data, error } = await supabase.from('tbl_sessions').delete().eq('id', id).select('id')
-  if (error) throw new Error(error.message || 'Could not delete the session.')
-  if (!data?.length) throw new Error('You do not have permission to delete this session.')
+  const { error } = await supabase.rpc('sa_delete_session', { p_session_id: id })
+  if (error) throw error
 }
 
 /** "Delete this session?" with what it removes and keeps. */
@@ -514,10 +545,7 @@ function ConfirmDeleteSession({ session, busy, error, onCancel, onConfirm }) {
             </div>
             <div className="modal-body">
               <p className="mb-2">{niceDate(session.date)} · {cleanTime(session.start_time)} – {cleanTime(session.end_time)}</p>
-              <p className="mb-2">The session and its check-ins are removed for everyone, and athletes can no longer check in to it. This can’t be undone.</p>
-              {session.recorded > 0 && (
-                <p className="mb-0 text-muted small">The {session.recorded} recorded result{session.recorded === 1 ? '' : 's'} stay in the athletes’ history and workload, no longer linked to this session.</p>
-              )}
+              <p className="mb-2">The session, its check-ins, live progress, and recorded results will be permanently deleted.</p>
               {error && <div className="alert alert-danger small mt-3 mb-0" role="alert">{error}</div>}
             </div>
             <div className="modal-footer">

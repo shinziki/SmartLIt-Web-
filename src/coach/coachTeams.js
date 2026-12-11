@@ -53,10 +53,14 @@ export async function listMyTeams() {
   if (error) throw error
   const teamIds = (Array.isArray(ids) ? ids : []).map(Number)
   if (!teamIds.length) return []
-  const [t, a] = await Promise.all([
+  const [t, roster] = await Promise.all([
     supabase.from('tbl_teams').select('id, name, join_code, code_updated_at').in('id', teamIds).order('name'),
-    supabase.from('tbl_athletes').select('team_id').in('team_id', teamIds),
+    supabase.from('tbl_athletes').select('team_id').in('team_id', teamIds).is('archived_at', null),
   ])
+  const a = roster.error?.code === '42703' || roster.error?.code === 'PGRST204'
+    ? await supabase.from('tbl_athletes').select('team_id').in('team_id', teamIds)
+    : roster
+  if (a.error) throw a.error
   if (t.error) throw t.error
   const counts = new Map()
   ;(a.data || []).forEach((r) => counts.set(Number(r.team_id), (counts.get(Number(r.team_id)) || 0) + 1))

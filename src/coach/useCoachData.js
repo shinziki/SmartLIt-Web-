@@ -190,6 +190,61 @@ export async function saveJerseyNumber(athleteId, jerseyNumber) {
   if (!data || data.length === 0) throw new Error('You do not have permission to change this athlete.')
 }
 
+export async function fetchCoachData(teamId) {
+  if (teamId == null) return { athletes: [], archived: [], sessions: [], metrics: [], injuries: [], progress: [] }
+  const athleteCols = 'id, firstName, middleName, lastName, username, birthdate, gender, email, role'
+  const profileCols = 'team_id, team, position, height_cm, weight_kg, injury_consent'
+  const [a0, s, m, inj, pr, rn, ph, archives] = await Promise.all([
+    supabase.from('tbl_athletes').select(`${athleteCols}, jersey_number, ${profileCols}`).eq('team_id', teamId).order('lastName'),
+    supabase.from('tbl_sessions').select('*').or(`team_id.eq.${teamId},team_id.is.null`).order('date', { ascending: false }),
+    supabase.from('tbl_session_metrics').select('*').order('completed_at', { ascending: false }),
+    // Only rows the athlete chose to share come back (row-level security)
+    supabase.from('tbl_athlete_injuries').select('*').order('injured_on', { ascending: false }),
+    supabase.from('tbl_session_progress').select('session_id, athlete_id, status, synced_at').eq('status', 'in_progress'),
+    // tbl_athletes only holds masked names ("J*****"); the real ones come from Auth,
+    // for coaches only (Mobile/supabase_athlete_names.sql)
+    supabase.rpc('sa_athlete_names'),
+    // Profile pictures are stored per login; this maps them to athletes, for coaches only
+    // (Mobile/supabase_athlete_photos.sql)
+    supabase.rpc('sa_athlete_photos'),
+    supabase.from('tbl_athletes').select('id, archived_at, archive_reason').eq('team_id', teamId).not('archived_at', 'is', null),
+  ])
+  // Older databases: fall back step by step (supabase_athlete_profile.sql, supabase_jersey_numbers.sql)
+  let a = a0
+  if (isMissingColumn(a.error)) a = await supabase.from('tbl_athletes').select(`${athleteCols}, jersey_number`).eq('team_id', teamId).order('lastName')
+  if (isMissingColumn(a.error)) a = await supabase.from('tbl_athletes').select(athleteCols).eq('team_id', teamId).order('lastName')
+  const error = a.error || s.error || m.error || (!isMissingColumn(archives.error) && archives.error)
+  if (error) throw error
+  const archived = new Map((archives.data || []).map((row) => [String(row.id), row]))
+  if (rn.error) console.warn('Real athlete names unavailable (run supabase_athlete_names.sql):', rn.error.message)
+  const real = new Map((Array.isArray(rn.data) ? rn.data : []).map((r) => [Number(r.athlete_id), r]))
+  if (ph.error) console.warn('Athlete photos unavailable (run supabase_athlete_photos.sql):', ph.error.message)
+  const photos = new Map((Array.isArray(ph.data) ? ph.data : []).map((p) => [
+    Number(p.athlete_id),
+    `${supabase.storage.from('avatars').getPublicUrl(p.storage_path).data.publicUrl}?v=${encodeURIComponent(p.updated_at)}`,
+  ]))
+  const athletes = (a.data || []).map((row0) => {
+    const row = { ...row0, ...archived.get(String(row0.id)), photo: photos.get(Number(row0.id)) || null }
+    const r = real.get(Number(row.id))
+    if (!r) return row
+    return {
+      ...row,
+      firstName: r.first_name || row.firstName,
+      middleName: r.middle_name || row.middleName,
+      lastName: r.last_name || row.lastName,
+    }
+  }).sort((x, y) => (x.lastName || '').localeCompare(y.lastName || '') || (x.firstName || '').localeCompare(y.firstName || ''))
+  // Only this team's athletes' records (the coach may run several teams)
+  const active = athletes.filter((a) => !a.archived_at)
+  const onTeam = new Set(active.map((x) => Number(x.id)))
+  const mine = (rows) => (rows || []).filter((r) => onTeam.has(Number(r.athlete_id)))
+  const inactive = athletes.filter((a) => a.archived_at)
+  return {
+    athletes: active, archived: inactive, sessions: s.data || [], metrics: mine(m.data),
+    injuries: inj.error ? [] : mine(inj.data), progress: pr.error ? [] : mine(pr.data),
+  }
+}
+
 /**
  * The portal's data for ONE team (`teamId`, the team the coach is looking at). Sessions
  * from before teams existed have no team and show for every team of their coach.
@@ -203,65 +258,12 @@ export function useCoachData(cfg = DEFAULT_SETTINGS, teamId = null) {
     const request = ++latest.current
     const silent = opts?.silent === true
     if (!silent) setState((s) => ({ ...s, loading: true, error: null }))
-    if (teamId == null) {
-      // No team yet (or none chosen): nothing to show
-      return setState({ teamId, loading: false, error: null, raw: { athletes: [], sessions: [], metrics: [], injuries: [], progress: [] } })
+    try {
+      const raw = await fetchCoachData(teamId)
+      if (request === latest.current) setState({ teamId, loading: false, error: null, raw })
+    } catch (error) {
+      if (!silent && request === latest.current) setState({ teamId, loading: false, error: error.message, raw: null })
     }
-    const athleteCols = 'id, firstName, middleName, lastName, username, birthdate, gender, email, role'
-    const profileCols = 'team_id, team, position, height_cm, weight_kg, injury_consent'
-    const [a0, s, m, inj, pr, rn, ph] = await Promise.all([
-      supabase.from('tbl_athletes').select(`${athleteCols}, jersey_number, ${profileCols}`).eq('team_id', teamId).order('lastName'),
-      supabase.from('tbl_sessions').select('*').or(`team_id.eq.${teamId},team_id.is.null`).order('date', { ascending: false }),
-      supabase.from('tbl_session_metrics').select('*').order('completed_at', { ascending: false }),
-      // Only rows the athlete chose to share come back (row-level security)
-      supabase.from('tbl_athlete_injuries').select('*').order('injured_on', { ascending: false }),
-      supabase.from('tbl_session_progress').select('session_id, athlete_id, status, synced_at').eq('status', 'in_progress'),
-      // tbl_athletes only holds masked names ("J*****"); the real ones come from Auth,
-      // for coaches only (Mobile/supabase_athlete_names.sql)
-      supabase.rpc('sa_athlete_names'),
-      // Profile pictures are stored per login; this maps them to athletes, for coaches only
-      // (Mobile/supabase_athlete_photos.sql)
-      supabase.rpc('sa_athlete_photos'),
-    ])
-    // Older databases: fall back step by step (supabase_athlete_profile.sql, supabase_jersey_numbers.sql)
-    let a = a0
-    if (isMissingColumn(a.error)) a = await supabase.from('tbl_athletes').select(`${athleteCols}, jersey_number`).eq('team_id', teamId).order('lastName')
-    if (isMissingColumn(a.error)) a = await supabase.from('tbl_athletes').select(athleteCols).eq('team_id', teamId).order('lastName')
-    if (request !== latest.current) return
-    const error = a.error || s.error || m.error
-    if (error) {
-      if (silent) return
-      return setState({ loading: false, error: error.message, raw: null })
-    }
-    if (rn.error) console.warn('Real athlete names unavailable (run supabase_athlete_names.sql):', rn.error.message)
-    const real = new Map((Array.isArray(rn.data) ? rn.data : []).map((r) => [Number(r.athlete_id), r]))
-    if (ph.error) console.warn('Athlete photos unavailable (run supabase_athlete_photos.sql):', ph.error.message)
-    const photos = new Map((Array.isArray(ph.data) ? ph.data : []).map((p) => [
-      Number(p.athlete_id),
-      `${supabase.storage.from('avatars').getPublicUrl(p.storage_path).data.publicUrl}?v=${encodeURIComponent(p.updated_at)}`,
-    ]))
-    const athletes = (a.data || []).map((row0) => {
-      const row = { ...row0, photo: photos.get(Number(row0.id)) || null }
-      const r = real.get(Number(row.id))
-      if (!r) return row
-      return {
-        ...row,
-        firstName: r.first_name || row.firstName,
-        middleName: r.middle_name || row.middleName,
-        lastName: r.last_name || row.lastName,
-      }
-    }).sort((x, y) => (x.lastName || '').localeCompare(y.lastName || '') || (x.firstName || '').localeCompare(y.firstName || ''))
-    // Only this team's athletes' records (the coach may run several teams)
-    const onTeam = new Set(athletes.map((x) => Number(x.id)))
-    const mine = (rows) => (rows || []).filter((r) => onTeam.has(Number(r.athlete_id)))
-    setState({
-      teamId, loading: false,
-      error: null,
-      raw: {
-        athletes, sessions: s.data || [], metrics: mine(m.data),
-        injuries: inj.error ? [] : mine(inj.data), progress: pr.error ? [] : mine(pr.data),
-      },
-    })
   }, [teamId])
 
   useEffect(() => { load() }, [load]) // eslint-disable-line

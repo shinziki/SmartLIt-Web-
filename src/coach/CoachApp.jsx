@@ -190,7 +190,7 @@ export default function CoachApp({ user, onLogout }) {
     load: <LoadFatigue d={shown} />,
     analytics: <Analytics d={shown} />,
     attendance: <Attendance d={shown} />,
-    reports: <Reports d={shown} user={user} />,
+    reports: <Reports key={activeTeamId} teamId={activeTeamId} d={shown} user={user} />,
     settings: <Settings user={user} onLogout={logout} />,
   }
   const openTeam = (teamId) => { setActiveTeamId(teamId); select('athletes', teamId) }

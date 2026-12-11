@@ -1,7 +1,8 @@
+import { flushSync } from 'react-dom'
 import PhotoCrop from './PhotoCrop'
 import { useMemo, useRef, useState } from 'react'
 import { PageHeader, StatRow, Badge } from './ui'
-import { dayKey, metricsForSession, readinessBadge } from './useCoachData'
+import { dayKey, derive, fetchCoachData, metricsForSession, readinessBadge } from './useCoachData'
 import { supabase } from '../supabaseClient'
 import { changeMyPhoto, useProfilePhoto } from './profilePhoto'
 import { emailHash, hashPassword, maskName, verifyPassword } from '../privacy'
@@ -101,94 +102,113 @@ const REPORTS = {
   attendance: { label: 'Session attendance log', icon: 'bi-clipboard-check-fill', desc: 'Who recorded each session, with attendance rate and absentees.' },
 }
 
-export function Reports({ d, user }) {
+function scheduledReportData(raw) {
+  const ids = new Set(raw.sessions.map((s) => String(s.id)))
+  const metrics = raw.metrics.filter((m) => m.session_id != null && ids.has(String(m.session_id)))
+  return { ...raw, metrics, ...derive({ ...raw, metrics }) }
+}
+
+function buildReport(d, type, from, to, athlete) {
+  const inRange = (day) => day >= from && day <= to
+
+  const ms = d.metrics.filter((m) => inRange(mDay(m)))
+  if (type === 'team') {
+    const rows = d.roster.map((a) => {
+      const mine = ms.filter((m) => m.athlete_id === a.id)
+      const sum = (k) => mine.reduce((s, m) => s + (+m[k] || 0), 0)
+      const hr = mine.filter((m) => m.avg_heart_rate)
+      return {
+        jersey: a.jersey_number ? `#${a.jersey_number}` : '', athlete: a.name, sessions: mine.length, totalLoad: num(sum('player_load_au')),
+        avgLoad: num(mine.length ? sum('player_load_au') / mine.length : null),
+        avgHr: hr.length ? Math.round(hr.reduce((s, m) => s + m.avg_heart_rate, 0) / hr.length) : '\u2014',
+        meters: Math.round(sum('meters')), acwr: num(a.acwr, 2), readiness: a.readiness,
+      }
+    })
+    return {
+      file: 'team-workload',
+      cols: [['jersey', '#'], ['athlete', 'Athlete'], ['sessions', 'Sessions'], ['totalLoad', 'Total load (AU)'], ['avgLoad', 'Avg load (AU)'], ['avgHr', 'Avg HR (bpm)'], ['meters', 'Distance (m)'], ['acwr', 'ACWR'], ['readiness', 'Readiness']],
+      rows,
+      stats: [
+        { label: 'Athletes', value: rows.length, note: 'on roster' },
+        { label: 'Recorded sessions', value: ms.length, note: 'in period', noteClass: 'text-sa' },
+        { label: 'Total load', value: `${num(ms.reduce((s, m) => s + (+m.player_load_au || 0), 0))} AU`, note: 'team' },
+        { label: 'Flagged', value: d.flagged.length, note: 'High load (ACWR above 1.50)', noteClass: 'text-danger-sa' },
+      ],
+    }
+  }
+  if (type === 'athlete') {
+    const mine = ms.filter((m) => m.athlete_id === athlete?.id)
+    const rows = mine.map((m) => ({
+      date: mDay(m), session: m.session_title || 'Session',
+      duration: m.total_seconds != null ? `${Math.floor(m.total_seconds / 60)}m ${m.total_seconds % 60}s` : '\u2014',
+      load: num(m.player_load_au), avgHr: m.avg_heart_rate ?? '\u2014', maxHr: m.max_heart_rate ?? '\u2014',
+      meters: num(m.meters), steps: m.steps ?? '\u2014', jumps: m.jumps ?? '\u2014',
+    }))
+    return {
+      file: `athlete-${athlete?.username || 'report'}`,
+      cols: [['date', 'Date'], ['session', 'Session'], ['duration', 'Duration'], ['load', 'Load (AU)'], ['avgHr', 'Avg HR'], ['maxHr', 'Max HR'], ['meters', 'Distance (m)'], ['steps', 'Steps'], ['jumps', 'Jumps']],
+      rows,
+      stats: [
+        { label: 'Athlete', value: athlete?.ini || '\u2014', note: athlete?.name || 'none selected' },
+        { label: 'Sessions', value: rows.length, note: 'in period', noteClass: 'text-sa' },
+        { label: 'Total load', value: `${num(mine.reduce((s, m) => s + (+m.player_load_au || 0), 0))} AU`, note: 'in period' },
+        { label: 'Current ACWR', value: num(athlete?.acwr, 2), note: athlete?.readiness || '\u2014' },
+      ],
+    }
+  }
+  const sess = d.sessionRows.filter((s) => inRange(s.date))
+  const rows = sess.map((s) => {
+    const recs = metricsForSession(s, d.metrics)
+    const ids = new Set(recs.map((r) => r.athlete_id))
+    const absent = d.roster.filter((a) => !ids.has(a.id)).map((a) => a.short)
+    return {
+      date: s.date, session: s.title,
+      present: `${ids.size}/${d.roster.length}`,
+      rate: d.roster.length ? `${Math.round((ids.size / d.roster.length) * 100)}%` : '\u2014',
+      absent: s.status === 'Upcoming' ? 'Upcoming' : absent.join('; ') || 'None',
+    }
+  })
+  return {
+    file: 'attendance-log',
+    cols: [['date', 'Date'], ['session', 'Session'], ['present', 'Present'], ['rate', 'Rate'], ['absent', 'Absent athletes']],
+    rows,
+    stats: [
+      { label: 'Sessions', value: rows.length, note: 'in period' },
+      { label: 'Completed', value: sess.filter((s) => s.status === 'Completed').length, note: 'sessions', noteClass: 'text-sa' },
+      { label: 'Upcoming', value: sess.filter((s) => s.status === 'Upcoming').length, note: 'scheduled' },
+      { label: 'Recordings', value: sess.reduce((s, x) => s + x.recorded, 0), note: 'device-sessions' },
+    ],
+  }
+}
+
+export function Reports({ d: raw, user, teamId }) {
   const today = dayKey(Date.now())
   const [type, setType] = useState('team')
   const [from, setFrom] = useState(dayKey(Date.now() - 28 * 86400000))
   const [to, setTo] = useState(today)
   const [athleteId, setAthleteId] = useState('')
 
+  const [snapshot, setSnapshot] = useState(null)
+  const d = useMemo(() => scheduledReportData(snapshot?.original === raw ? snapshot.fresh : raw), [raw, snapshot])
   const athlete = d.roster.find((a) => String(a.id) === athleteId) || d.roster[0]
-  const inRange = (day) => day >= from && day <= to
-
-  const report = useMemo(() => {
-    const ms = d.metrics.filter((m) => inRange(mDay(m)))
-    if (type === 'team') {
-      const rows = d.roster.map((a) => {
-        const mine = ms.filter((m) => m.athlete_id === a.id)
-        const sum = (k) => mine.reduce((s, m) => s + (+m[k] || 0), 0)
-        const hr = mine.filter((m) => m.avg_heart_rate)
-        return {
-          jersey: a.jersey_number ? `#${a.jersey_number}` : '', athlete: a.name, sessions: mine.length, totalLoad: num(sum('player_load_au')),
-          avgLoad: num(mine.length ? sum('player_load_au') / mine.length : null),
-          avgHr: hr.length ? Math.round(hr.reduce((s, m) => s + m.avg_heart_rate, 0) / hr.length) : '\u2014',
-          meters: Math.round(sum('meters')), acwr: num(a.acwr, 2), readiness: a.readiness,
-        }
-      })
-      return {
-        file: 'team-workload',
-        cols: [['jersey', '#'], ['athlete', 'Athlete'], ['sessions', 'Sessions'], ['totalLoad', 'Total load (AU)'], ['avgLoad', 'Avg load (AU)'], ['avgHr', 'Avg HR (bpm)'], ['meters', 'Distance (m)'], ['acwr', 'ACWR'], ['readiness', 'Readiness']],
-        rows,
-        stats: [
-          { label: 'Athletes', value: rows.length, note: 'on roster' },
-          { label: 'Recorded sessions', value: ms.length, note: 'in period', noteClass: 'text-sa' },
-          { label: 'Total load', value: `${num(ms.reduce((s, m) => s + (+m.player_load_au || 0), 0))} AU`, note: 'team' },
-          { label: 'Flagged', value: d.flagged.length, note: 'High load (ACWR above 1.50)', noteClass: 'text-danger-sa' },
-        ],
-      }
-    }
-    if (type === 'athlete') {
-      const mine = ms.filter((m) => m.athlete_id === athlete?.id)
-      const rows = mine.map((m) => ({
-        date: mDay(m), session: m.session_title || 'Session',
-        duration: m.total_seconds != null ? `${Math.floor(m.total_seconds / 60)}m ${m.total_seconds % 60}s` : '\u2014',
-        load: num(m.player_load_au), avgHr: m.avg_heart_rate ?? '\u2014', maxHr: m.max_heart_rate ?? '\u2014',
-        meters: num(m.meters), steps: m.steps ?? '\u2014', jumps: m.jumps ?? '\u2014',
-      }))
-      return {
-        file: `athlete-${athlete?.username || 'report'}`,
-        cols: [['date', 'Date'], ['session', 'Session'], ['duration', 'Duration'], ['load', 'Load (AU)'], ['avgHr', 'Avg HR'], ['maxHr', 'Max HR'], ['meters', 'Distance (m)'], ['steps', 'Steps'], ['jumps', 'Jumps']],
-        rows,
-        stats: [
-          { label: 'Athlete', value: athlete?.ini || '\u2014', note: athlete?.name || 'none selected' },
-          { label: 'Sessions', value: rows.length, note: 'in period', noteClass: 'text-sa' },
-          { label: 'Total load', value: `${num(mine.reduce((s, m) => s + (+m.player_load_au || 0), 0))} AU`, note: 'in period' },
-          { label: 'Current ACWR', value: num(athlete?.acwr, 2), note: athlete?.readiness || '\u2014' },
-        ],
-      }
-    }
-    const sess = d.sessionRows.filter((s) => inRange(s.date))
-    const rows = sess.map((s) => {
-      const recs = metricsForSession(s, d.metrics)
-      const ids = new Set(recs.map((r) => r.athlete_id))
-      const absent = d.roster.filter((a) => !ids.has(a.id)).map((a) => a.short)
-      return {
-        date: s.date, session: s.title,
-        present: `${ids.size}/${d.roster.length}`,
-        rate: d.roster.length ? `${Math.round((ids.size / d.roster.length) * 100)}%` : '\u2014',
-        absent: s.status === 'Upcoming' ? 'Upcoming' : absent.join('; ') || 'None',
-      }
-    })
-    return {
-      file: 'attendance-log',
-      cols: [['date', 'Date'], ['session', 'Session'], ['present', 'Present'], ['rate', 'Rate'], ['absent', 'Absent athletes']],
-      rows,
-      stats: [
-        { label: 'Sessions', value: rows.length, note: 'in period' },
-        { label: 'Completed', value: sess.filter((s) => s.status === 'Completed').length, note: 'sessions', noteClass: 'text-sa' },
-        { label: 'Upcoming', value: sess.filter((s) => s.status === 'Upcoming').length, note: 'scheduled' },
-        { label: 'Recordings', value: sess.reduce((s, x) => s + x.recorded, 0), note: 'device-sessions' },
-      ],
-    }
-  }, [type, from, to, athlete?.id, d]) // eslint-disable-line
-
+  const report = useMemo(() => buildReport(d, type, from, to, athlete), [d, type, from, to, athlete])
   const cols = report.cols.map(([key, label]) => ({ key, label }))
   const coach = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email
   const [pdfBusy, setPdfBusy] = useState(false)
 
-  const exportPdf = async () => {
+  const exportCurrent = async (format) => {
     setPdfBusy(true)
     try {
+      const fresh = await fetchCoachData(teamId)
+      flushSync(() => setSnapshot({ original: raw, fresh }))
+      const data = scheduledReportData(fresh)
+      const selected = data.roster.find((a) => a.id === athlete?.id)
+      if (type === 'athlete' && !selected) throw new Error('This athlete is no longer on the active roster.')
+      const report = buildReport(data, type, from, to, selected)
+      if (!report.rows.length) throw new Error('No report data remains for this selection.')
+      const cols = report.cols.map(([key, label]) => ({ key, label }))
+      if (format === 'print') return window.print()
+      if (format === 'csv') return downloadCsv(`${report.file}_${from}_to_${to}.csv`, cols, report.rows)
       await downloadPdf(`${report.file}_${from}_to_${to}.pdf`, {
         title: type === 'athlete' && athlete ? `${REPORTS[type].label}: ${athlete.name}` : REPORTS[type].label,
         subtitle: [`Period: ${from} to ${to}`, coach ? `Prepared by ${coach}` : ''].filter(Boolean),
@@ -198,7 +218,7 @@ export function Reports({ d, user }) {
       })
     } catch (err) {
       console.error('PDF export failed:', err)
-      alert(`Could not create the PDF: ${err.message || err}`)
+      alert(`Could not export the report: ${err.message || err}`)
     } finally {
       setPdfBusy(false)
     }
@@ -207,13 +227,13 @@ export function Reports({ d, user }) {
   return (
     <>
       <PageHeader crumb="Reports" title="Reports">
-        <button className="btn btn-outline-secondary btn-sm" onClick={() => window.print()} disabled={!report.rows.length} id="print-report-btn">
+        <button className="btn btn-outline-secondary btn-sm" onClick={() => exportCurrent('print')} disabled={!report.rows.length || pdfBusy} id="print-report-btn">
           <i className="bi bi-printer me-1" />Print / PDF
         </button>
-        <button className="btn btn-outline-success btn-sm" onClick={exportPdf} disabled={!report.rows.length || pdfBusy} id="export-pdf-btn">
+        <button className="btn btn-outline-success btn-sm" onClick={() => exportCurrent('pdf')} disabled={!report.rows.length || pdfBusy} id="export-pdf-btn">
           <i className="bi bi-file-earmark-pdf me-1" />{pdfBusy ? 'Creating PDF…' : 'Export PDF'}
         </button>
-        <button className="btn btn-sa" onClick={() => downloadCsv(`${report.file}_${from}_to_${to}.csv`, cols, report.rows)} disabled={!report.rows.length} id="export-csv-btn">
+        <button className="btn btn-sa" onClick={() => exportCurrent('csv')} disabled={!report.rows.length || pdfBusy} id="export-csv-btn">
           <i className="bi bi-download me-1" />Export CSV
         </button>
       </PageHeader>
