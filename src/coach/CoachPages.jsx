@@ -52,7 +52,7 @@ export function Dashboard({ d, go }) {
         onOpenSession={(id, athleteId) => {
           go('sessions')
           // Sessions opens the session named in the address when it mounts
-          window.history.replaceState(null, '', `#session-${id}${athleteId != null ? `-athlete-${athleteId}` : ''}`)
+          window.history.replaceState(window.history.state, '', `#session-${id}${athleteId != null ? `-athlete-${athleteId}` : ''}`)
         }}
       />
       <StatRow items={[
@@ -390,7 +390,7 @@ function AthleteDetail({ a, d }) {
   )
 }
 
-export function Athletes({ d, teams, team, onChanged, onTeams }) {
+export function Athletes({ d, teams, team, onChanged, onTeams, openId, onOpen, onBack }) {
   const [gender, setGender] = useState('All')
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase().replace(/^#/, '')
@@ -399,7 +399,6 @@ export function Athletes({ d, teams, team, onChanged, onTeams }) {
     .filter((a) => !q || a.name.toLowerCase().includes(q) || (a.username || '').toLowerCase().includes(q) || (a.team || '').toLowerCase().includes(q) || a.jersey_number === q)
   const genders = ['All', ...new Set(d.roster.map((a) => a.gender).filter(Boolean))]
   // The athlete whose details are open in the centred window
-  const [openId, setOpenId] = useState(null)
   const openAthlete = d.roster.find((a) => a.id === openId) || null
   if (openAthlete) return <>
     {team && <TeamBanner team={team} />}
@@ -407,7 +406,7 @@ export function Athletes({ d, teams, team, onChanged, onTeams }) {
       <Avatar ini={openAthlete.ini} src={openAthlete.photo} />
     </div>
     <PageHeader crumb={team?.name || 'Athletes'} title={openAthlete.name}>
-      <button className="btn btn-outline-success" onClick={() => setOpenId(null)}>Back to roster</button>
+      <button className="btn btn-outline-success" onClick={onBack}>Back to roster</button>
     </PageHeader>
     <AthleteDetail a={openAthlete} d={d} />
   </>
@@ -434,7 +433,7 @@ export function Athletes({ d, teams, team, onChanged, onTeams }) {
             <tbody>
               {rows.length === 0 && <Empty cols={12} text="No athletes found." />}
               {rows.map((a) => {
-                const open = () => setOpenId(a.id)
+                const open = () => onOpen(a.id)
                 return (
                 <tr key={a.id}>
                   <td><JerseyCell athlete={a} roster={d.roster} onSaved={onChanged} /></td>
@@ -567,7 +566,7 @@ export function Sessions({ d, user, onChanged }) {
   useEffect(() => { if (adding || editId) window.scrollTo({ top: 0, behavior: 'instant' }) }, [adding, editId])
   const openAdd = () => {
     listScroll.current = window.scrollY
-    window.history.pushState(null, '', ADD_HASH)
+    window.history.pushState(window.history.state, '', ADD_HASH)
     pushed.current = true
     setCreated(null)
     setAdding(true)
@@ -577,7 +576,7 @@ export function Sessions({ d, user, onChanged }) {
       pushed.current = false
       window.history.back() // popstate closes it
     } else {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
       setAdding(false)
     }
   }
@@ -592,7 +591,7 @@ export function Sessions({ d, user, onChanged }) {
   }, [openId])
   const openSession = (id) => {
     listScroll.current = window.scrollY
-    window.history.pushState(null, '', `#session-${id}`)
+    window.history.pushState(window.history.state, '', `#session-${id}`)
     pushed.current = true
     setOpenId(String(id))
   }
@@ -601,7 +600,7 @@ export function Sessions({ d, user, onChanged }) {
       pushed.current = false
       window.history.back() // popstate closes it
     } else {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
       setOpenId(null)
     }
   }
@@ -609,7 +608,7 @@ export function Sessions({ d, user, onChanged }) {
   // Edit: opened from the list or from a session's page (Back returns there)
   const openEdit = (id) => {
     if (!openId) listScroll.current = window.scrollY
-    window.history.pushState(null, '', `#edit-session-${id}`)
+    window.history.pushState(window.history.state, '', `#edit-session-${id}`)
     pushed.current = true
     setCreated(null)
     setNotice(null)
@@ -620,7 +619,7 @@ export function Sessions({ d, user, onChanged }) {
       pushed.current = false
       window.history.back() // popstate closes it
     } else {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
       setEditId(null)
     }
   }

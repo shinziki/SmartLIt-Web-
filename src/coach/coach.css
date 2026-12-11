@@ -487,3 +487,10 @@ body:has(.coach-app[data-theme="dark"]) { background: #0d131a; }
 
 .sa-profile-portrait { margin-top: -36px; }
 .sa-profile-portrait .sa-avatar { width: 58px; height: 58px; border: 2px solid var(--bs-body-bg); border-radius: 50%; }
+
+.sa-editor-dialog { width: min(94vw, 52rem); max-height: 88vh; overflow: auto; padding: 1.25rem; color: var(--bs-body-color); background: var(--bs-body-bg); margin: auto; }
+.sa-editor-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+@media (prefers-reduced-motion: no-preference) {
+  .sa-content, .sa-editor-dialog[open] { animation: sa-page-enter 180ms ease-out; }
+  @keyframes sa-page-enter { from { opacity: .35; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+}

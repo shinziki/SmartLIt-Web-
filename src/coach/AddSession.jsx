@@ -1,3 +1,4 @@
+import EditorDialog from './EditorDialog'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -41,6 +42,11 @@ const toDbTime = (mins) => {
 }
 const maskFullName = (v) => (v ?? '').trim().split(/\s+/).filter(Boolean).map(maskName).join(' ')
 const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+const newDrill = (previous) => ({
+  id: newId(), name: '', durationMinutes: 15, category: 'Warm-up',
+  restAfterSeconds: previous?.restAfterSeconds,
+})
+
 
 async function geocodePlace(query) {
   const q = query.trim()
@@ -315,6 +321,19 @@ function DrillSummary({ drill, index, isLast, onEdit, onRemove }) {
   )
 }
 
+function DrillPlanModule({ drills, onChange }) {
+  const [draft, setDraft] = useState(null)
+  return <>
+    {drills.map((d, i) => <div key={d.id}>{i + 1}. {d.workouts?.join(', ') || d.category} · {d.durationMinutes} min</div>)}
+    <button className="btn btn-outline-success" type="button" onClick={() => setDraft(drills.length ? [...drills] : [newDrill()])}>{drills.length ? 'Edit drills' : 'Choose drills'}</button>
+    {draft && <EditorDialog title="Choose drills" onCancel={() => setDraft(null)}>
+      <DrillsEditor drills={draft} onChange={setDraft} />
+      <div className="d-flex gap-2 mt-3"><button type="button" className="btn btn-sa" onClick={() => { onChange(draft); history.back() }}>Apply</button>
+      <button type="button" className="btn btn-outline-secondary" onClick={() => history.back()}>Cancel</button></div>
+    </EditorDialog>}
+  </>
+}
+
 function DrillsEditor({ drills, onChange }) {
   const [collapsed, setCollapsed] = useState([])
   // Search text of each drill's search box, by drill id
@@ -423,6 +442,9 @@ function DrillsEditor({ drills, onChange }) {
                 <i className="bi bi-trash3" />
               </button>
             </div>
+
+            <RestPicker label="Rest before the next drill" value={restAfterDrill(drill)}
+                onChange={(v) => update(drill.id, { restAfterSeconds: v })} />
 
             {/* Workout picked: one line with Change instead of the search, types and list */}
             {!choosing && (
@@ -540,11 +562,6 @@ function DrillsEditor({ drills, onChange }) {
                 onExpand={(open) => setTargetOpenIds((p) => (open ? (p.includes(drill.id) ? p : [...p, drill.id]) : p.filter((x) => x !== drill.id)))} />
             )}
 
-            {/* Rest before the next drill (not after the last one) */}
-            {i < drills.length - 1 && (
-              <RestPicker label="Rest after this drill" value={restAfterDrill(drill)}
-                onChange={(v) => update(drill.id, { restAfterSeconds: v })} />
-            )}
           </div>
         )
       })}
@@ -560,14 +577,9 @@ function DrillsEditor({ drills, onChange }) {
       <button type="button" className="btn btn-outline-secondary fw-bold"
         onClick={() => {
           // Same rest as the coach chose for the drill before it
-          const last = drills[drills.length - 1]
-          const id = newId()
-          onChange([...drills, {
-            id, name: '', durationMinutes: 15, category: 'Warm-up',
-            ...(last?.restAfterSeconds != null ? { restAfterSeconds: last.restAfterSeconds } : {}),
-          }])
-          // Only the new drill open: the ones before fold into their summary (Edit opens them)
-          setOpenIds([id])
+          const drill = newDrill(drills[drills.length - 1])
+          onChange([...drills, drill])
+          setOpenIds([drill.id])
         }}>
         <i className="bi bi-plus-lg me-1" />Add drill
       </button>    </div>
@@ -849,7 +861,7 @@ export function AddSession({ user, session = null, onCancel, onCreated, onSaved 
           <div className="col-xl-6">
             <section className="sa-card p-3">
               <h2 className="sa-card-title mb-3">Drills</h2>
-              <DrillsEditor drills={drills} onChange={setDrills} />
+              <DrillPlanModule drills={drills} onChange={setDrills} />
             </section>
           </div>
         </div>

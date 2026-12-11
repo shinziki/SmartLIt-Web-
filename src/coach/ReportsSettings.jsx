@@ -1,3 +1,4 @@
+import PhotoCrop from './PhotoCrop'
 import { useMemo, useRef, useState } from 'react'
 import { PageHeader, StatRow, Badge } from './ui'
 import { dayKey, metricsForSession, readinessBadge } from './useCoachData'
@@ -322,10 +323,13 @@ export function Settings({ user, onLogout }) {
   const photo = useProfilePhoto(user?.emailHash)
   const [photoBusy, setPhotoBusy] = useState(false)
   const photoInput = useRef(null)
-  const pickPhoto = async (e) => {
+  const [crop, setCrop] = useState(null)
+  const pickPhoto = (e) => {
     const file = e.target.files?.[0]
     e.target.value = ''
-    if (!file) return
+    if (file) setCrop(file)
+  }
+  const uploadPhoto = async file => {
     setPhotoBusy(true); setMsg(null)
     try {
       await changeMyPhoto(file)
@@ -405,6 +409,7 @@ export function Settings({ user, onLogout }) {
 
   return (
     <>
+      {crop && <PhotoCrop file={crop} onCancel={() => setCrop(null)} onApply={uploadPhoto} />}
       <PageHeader crumb="Settings" title="Settings" />
 
       {msg && (

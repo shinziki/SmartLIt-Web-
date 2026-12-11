@@ -120,14 +120,14 @@ function NavList({ page, onSelect, groups }) {
 export default function CoachApp({ user, onLogout }) {
   // The open page survives a reload (per browser; cleared on sign-out with the login)
   const [page, setPage] = useState(() => {
-    try { return localStorage.getItem('smartathlete.page') || 'dashboard' } catch { return 'dashboard' }
+    try { return history.state?.coachPage || localStorage.getItem('smartathlete.page') || 'dashboard' } catch { return 'dashboard' }
   })
   const [menuOpen, setMenuOpen] = useState(false)
   const rootRef = useRef(null)
   const [mode, toggleMode] = useColorMode(rootRef)
   // One team at a time: the coach's teams, and the one being shown
   const teamsState = useCoachTeams()
-  const { teams, activeTeam, activeTeamId } = teamsState
+  const { teams, activeTeam, activeTeamId, setActiveTeamId } = teamsState
   const { data, loading, error, reload } = useCoachData(undefined, activeTeamId)
   const logout = () => { clearActiveTeam(); onLogout() }
   const photoUrl = useProfilePhoto(user?.emailHash)
@@ -142,10 +142,29 @@ export default function CoachApp({ user, onLogout }) {
   // Bumped on every menu click: the page starts fresh (e.g. "Sessions" while a session's
   // details are open goes back to the list)
   const [navKey, setNavKey] = useState(0)
-  const [showRoster, setShowRoster] = useState(false)
-  const select = (id) => {
-    setShowRoster(false)
-    if (window.location.hash) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  const [showRoster, setShowRoster] = useState(Boolean(history.state?.rosterTeam))
+  const [athleteId, setAthleteId] = useState(history.state?.athleteId ?? null)
+  useEffect(() => {
+    if (!history.state?.coachPage) history.replaceState({ ...history.state, coachPage: page }, '')
+    const restore = () => {
+      const state = history.state
+      if (!state?.coachPage) return
+      setPage(state.coachPage)
+      setShowRoster(Boolean(state.rosterTeam))
+      setAthleteId(state.athleteId ?? null)
+      if (state.rosterTeam) setActiveTeamId(state.rosterTeam)
+      setMenuOpen(false)
+      try { localStorage.setItem('smartathlete.page', state.coachPage) } catch { /* storage blocked */ }
+    }
+    window.addEventListener('popstate', restore)
+    return () => window.removeEventListener('popstate', restore)
+  }, [page, setActiveTeamId])
+  const select = (id, rosterTeam = null, athlete = null) => {
+    const route = { coachPage: id, rosterTeam, athleteId: athlete }
+    if (page !== id || history.state?.rosterTeam != rosterTeam || history.state?.athleteId != athlete || window.location.hash)
+      history.pushState(route, '', window.location.pathname + window.location.search)
+    setShowRoster(Boolean(rosterTeam))
+    setAthleteId(athlete)
     setNavKey((k) => k + 1)
     setPage(id)
     setMenuOpen(false)
@@ -166,7 +185,7 @@ export default function CoachApp({ user, onLogout }) {
 
   const views = shown && {
     dashboard: <Dashboard d={shown} go={select} />,
-    athletes: <Athletes key={activeTeamId} team={activeTeam} onTeams={() => select('athletes')} d={shown} teams={teams} onChanged={() => { reload(); teamsState.reload() }} />,
+    athletes: <Athletes openId={athleteId} onOpen={id => select('athletes', activeTeamId, id)} onBack={() => history.back()} key={activeTeamId} team={activeTeam} onTeams={() => select('athletes')} d={shown} teams={teams} onChanged={() => { reload(); teamsState.reload() }} />,
     sessions: <Sessions d={shown} user={user} onChanged={reload} />,
     load: <LoadFatigue d={shown} />,
     analytics: <Analytics d={shown} />,
@@ -174,7 +193,7 @@ export default function CoachApp({ user, onLogout }) {
     reports: <Reports d={shown} user={user} />,
     settings: <Settings user={user} onLogout={logout} />,
   }
-  const openTeam = (teamId) => { teamsState.setActiveTeamId(teamId); select('athletes'); setShowRoster(true) }
+  const openTeam = (teamId) => { setActiveTeamId(teamId); select('athletes', teamId) }
 
   return (
     <div className="coach-app" ref={rootRef} data-theme={mode} data-bs-theme={mode}>
@@ -195,7 +214,7 @@ export default function CoachApp({ user, onLogout }) {
               aria-label="Team shown"
               title="Team shown"
               value={activeTeamId ?? ''}
-              onChange={(e) => teamsState.setActiveTeamId(Number(e.target.value))}
+              onChange={(e) => { const id = Number(e.target.value); setActiveTeamId(id); if (current === 'athletes' && showRoster) select('athletes', id) }}
             >
               {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
@@ -244,7 +263,7 @@ export default function CoachApp({ user, onLogout }) {
           </>
         )}
 
-        <main className="sa-content flex-grow-1">
+        <main key={current + navKey} className="sa-content flex-grow-1">
           {error && (
             <div className="alert alert-danger d-flex justify-content-between align-items-center">
               <span>Could not load data: {error}</span>

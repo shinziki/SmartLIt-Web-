@@ -1,24 +1,32 @@
+import PhotoCrop from './PhotoCrop'
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { PageHeader } from './ui'
 import { createTeam, newTeamCode, renameTeam } from './coachTeams'
 
+const bannerCache = new Map()
+
 export function TeamBanner({ team, version = 0 }) {
-  const [banner, setBanner] = useState(null)
+  const [banner, setBanner] = useState(() => bannerCache.get(team.id))
   const id = team.id
   useEffect(() => {
     let active = true
     async function load() {
+      const cached = bannerCache.get(id)
+      if (cached && cached.until > Date.now()) { if (active) setBanner(cached); return }
       const { data } = await supabase.storage.from('team-banners').createSignedUrl(id + '/banner', 3600)
-      if (active) setBanner(data?.signedUrl ? { id, url: data.signedUrl + '&v=' + version } : null)
+      if (active) {
+        const entry = { id, url: data?.signedUrl ? data.signedUrl + '&v=' + version : null, until: Date.now() + (data ? 2400000 : 30000) }
+        bannerCache.set(id, entry); setBanner(entry)
+      }
     }
     load()
     const timer = setInterval(load, 45 * 60 * 1000)
     return () => { active = false; clearInterval(timer) }
   }, [id, version])
   return <div aria-hidden="true" className="mb-2">
-    <div className="rounded bg-body-secondary overflow-hidden" style={{ height: 'clamp(6rem, 14vw, 12rem)' }}>
-      {banner?.id === id && <img className="w-100 h-100 object-fit-cover" src={banner.url} alt="" />}
+    <div className="rounded bg-body-secondary overflow-hidden" style={{ aspectRatio: '3 / 1' }}>
+      {banner?.id === id && banner.url && <img className="w-100 h-100 object-fit-cover" src={banner.url} alt="" />}
     </div>
   </div>
 }
@@ -29,6 +37,7 @@ export function Teams({ t, onOpen, picker = false, onSettings }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [crop, setCrop] = useState(null)
   const [version, setVersion] = useState(0)
   async function run(fn) {
     setBusy(true); setError(''); setNotice('')
@@ -41,10 +50,12 @@ export function Teams({ t, onOpen, picker = false, onSettings }) {
         throw new Error('Choose a JPG, PNG, or WebP photo up to 5 MB.')
       const { error } = await supabase.storage.from('team-banners').upload(team.id + '/banner', file, { upsert: true, cacheControl: '0', contentType: file.type })
       if (error) throw error
+      bannerCache.delete(team.id)
       setVersion(Date.now()); setNotice('Photo updated for ' + team.name + '.')
     })
   }
   return <>
+    {crop && <PhotoCrop banner file={crop.file} onCancel={() => setCrop(null)} onApply={file => upload(crop.team, file)} />}
     <PageHeader crumb={picker ? 'Athletes' : 'Teams'} title={picker ? 'Choose a team' : 'Teams & codes'}>
       {picker && <button className="btn btn-outline-success" onClick={onSettings}>Team settings</button>}
     </PageHeader>
@@ -64,7 +75,7 @@ export function Teams({ t, onOpen, picker = false, onSettings }) {
             <label className="form-label small mt-2 d-block">
               Team banner photo
               <input type="file" className="form-control form-control-sm" accept="image/jpeg,image/png,image/webp"
-                onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; upload(team, file) }} />
+                onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) setCrop({team, file}) }} />
             </label>
             <p>Team code <strong>{team.joinCode}</strong></p>
             <div className="d-flex flex-wrap gap-2">
