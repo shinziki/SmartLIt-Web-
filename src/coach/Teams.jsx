@@ -59,6 +59,15 @@ export function Teams({ t, onOpen, picker = false, onSettings }) {
     <PageHeader crumb={picker ? 'Athletes' : 'Teams'} title={picker ? 'Choose a team' : 'Teams & codes'}>
       {picker && <button className="btn btn-outline-success" onClick={onSettings}>Team settings</button>}
     </PageHeader>
+    {!picker && <form className="sa-card p-3 mb-3 w-100" onSubmit={e => {
+      e.preventDefault(); run(async () => { const team = await createTeam(name); await t.reload(); t.setActiveTeamId(team.id); setName(''); setNotice(team.name + ' created.') })
+    }}>
+      <label className="form-label" htmlFor="new-team-name">New team name</label>
+      <div className="d-flex gap-2">
+        <input id="new-team-name" className="form-control flex-grow-1" style={{ minWidth: 0 }} value={name} maxLength={60} onChange={e => setName(e.target.value)} />
+        <button className="btn btn-success flex-shrink-0" disabled={busy || !name.trim()}>Create</button>
+      </div>
+    </form>}
     {(t.error || error) && <div className="alert alert-danger" role="alert">{error || t.error}</div>}
     {notice && <div className="alert alert-success" role="status">{notice}</div>}
     {!t.teams && <p>Loading teams...</p>}
@@ -96,12 +105,5 @@ export function Teams({ t, onOpen, picker = false, onSettings }) {
         </div>
       })}
     </div>
-    {!picker && <form className="sa-card p-3" style={{ maxWidth: 480 }} onSubmit={e => {
-      e.preventDefault(); run(async () => { const team = await createTeam(name); await t.reload(); t.setActiveTeamId(team.id); setName(''); setNotice(team.name + ' created.') })
-    }}>
-      <label className="form-label" htmlFor="new-team-name">New team name</label>
-      <div className="d-flex gap-2"><input id="new-team-name" className="form-control" value={name} maxLength={60} onChange={e => setName(e.target.value)} />
-        <button className="btn btn-success" disabled={busy || !name.trim()}>Create</button></div>
-    </form>}
   </>
 }

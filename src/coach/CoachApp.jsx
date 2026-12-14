@@ -233,7 +233,7 @@ export default function CoachApp({ user, onLogout }) {
           >
             <i className={`bi ${mode === 'dark' ? 'bi-sun' : 'bi-moon-stars'}`} />
           </button>
-          <NotificationBell alerts={data ? data.alerts : null} onSelect={select} />
+          <NotificationBell alerts={data ? data.alerts : null} onSelect={select} onReviewed={reload} />
           <div className="dropdown">
             <button className="sa-avatar" data-bs-toggle="dropdown" aria-expanded="false" id="user-menu" title={user?.email}>
               {photoUrl ? <img src={photoUrl} alt="" className="sa-avatar-img" /> : initials}
