@@ -56,7 +56,7 @@ export function Dashboard({ d, go }) {
         }}
       />
       <StatRow items={[
-        { label: 'Active this week', value: `${d.activeWk}/${d.roster.length}`, note: '≥1 recorded session', noteClass: 'text-sa' },
+        { label: 'Active (7 days)', value: `${d.activeWk}/${d.roster.length}`, note: '≥1 recorded session', noteClass: 'text-sa' },
         { label: 'Avg session load', value: `${fmt(d.avgSessionLoad)} AU`, note: 'last 7 days' },
         { label: 'Team ACWR', value: fmt(d.teamAcwr, 2), note: d.teamAcwr == null ? 'not enough data' : `● ${readinessOf(d.teamAcwr).toLowerCase()}`, noteClass: teamZoneClass[readinessOf(d.teamAcwr)] || '' },
         { label: 'Flagged athletes', value: d.flagged.length, note: 'high load', noteClass: d.flagged.length ? 'text-danger-sa' : 'text-sa' },
@@ -118,7 +118,7 @@ export function Dashboard({ d, go }) {
         </div>
         <div className="table-responsive">
           <table className="table sa-table">
-            <thead><tr><th>Athlete</th><th>Gender</th><th>Sessions (wk)</th><th>Load 7d (AU)</th><th>ACWR</th><th>Readiness</th><th>Fatigue</th></tr></thead>
+            <thead><tr><th>Athlete</th><th>Gender</th><th>Sessions (7 days)</th><th>Load 7d (AU)</th><th>ACWR</th><th>Readiness</th><th>Fatigue</th></tr></thead>
             <tbody>
               {attention.length === 0 && <Empty cols={7} text="No athletes registered yet." />}
               {attention.map((a) => (
@@ -322,10 +322,11 @@ function AthleteDetail({ a, d }) {
           <div className="sa-card p-3 h-100">
             <div className="sa-card-title mb-2">Training totals</div>
             <dl className="sa-kv">
-              <dt>Sessions</dt><dd>{mine.length} <span className="sa-card-sub">· {a.sessionsWk} this week</span></dd>
+              <dt>Sessions (7 days)</dt><dd>{a.sessionsWk}</dd>
+              <dt>Sessions (all time)</dt><dd>{a.totalSessions}</dd>
               <dt>Last session</dt><dd>{mine[0] ? `${longDay(mine[0].completed_at || mine[0].created_at)} · ${mine[0].session_title || 'Session'}` : '—'}</dd>
               <dt>Time trained</dt><dd>{mine.length ? `${Math.round(sum('total_seconds') / 60)} min` : '—'}</dd>
-              <dt>Avg load</dt><dd>{mine.length ? `${fmt(a.avgLoad)} AU` : '—'}</dd>
+              <dt>Avg load (all time)</dt><dd>{mine.length ? `${fmt(a.avgLoad)} AU` : '—'}</dd>
               <dt>Avg effort</dt><dd>{rpe != null ? `RPE ${rpe.toFixed(1)} / 10` : '—'}</dd>
               <dt>Heart rate</dt><dd>{avgHr ? `${Math.round(avgHr)} bpm avg · ${peakHr} peak` : '—'}</dd>
               <dt>Distance</dt><dd>{meters ? (meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`) : '—'}</dd>
@@ -456,8 +457,8 @@ export function Athletes({ d, teams, team, onChanged, onTeams, openId, onOpen, o
       </PageHeader>
       <StatRow items={[
         { label: 'Roster', value: d.roster.length, note: 'registered athletes' },
-        { label: 'Recorded sessions', value: d.metrics.length, note: 'all time', noteClass: 'text-sa' },
-        { label: 'Active this week', value: d.activeWk, note: '≥1 session' },
+        { label: 'Sessions (7 days)', value: d.recordedSessions7, note: `${d.metrics.length} all time`, noteClass: 'text-sa' },
+        { label: 'Active (7 days)', value: d.activeWk, note: '≥1 session' },
         { label: 'Flagged', value: d.flagged.length, note: 'high load', noteClass: 'text-danger-sa' },
       ]} />
       <div className="sa-card p-3">
@@ -469,7 +470,7 @@ export function Athletes({ d, teams, team, onChanged, onTeams, openId, onOpen, o
               <td><TeamCell athlete={a} teams={teams} onSaved={onChanged} /></td><td><AccountAction athlete={a} onChanged={onChanged} /></td>
             </tr>)}</tbody>
           </table> : <table className="table sa-table">
-            <thead><tr><th>#</th><th>Athlete</th><th>Team</th><th>Position</th><th>Ht / Wt</th><th>Gender</th><th>Age</th><th>Injuries</th><th>Sessions</th><th>Avg load</th><th>Readiness</th><th>Account</th><th aria-label="Details" /></tr></thead>
+            <thead><tr><th>#</th><th>Athlete</th><th>Team</th><th>Position</th><th>Ht / Wt</th><th>Gender</th><th>Age</th><th>Injuries</th><th>Sessions (7 days)</th><th>Avg load (7 days)</th><th>Readiness</th><th>Account</th><th aria-label="Details" /></tr></thead>
             <tbody>
               {rows.length === 0 && <Empty cols={13} text="No athletes found." />}
               {rows.map((a) => {
@@ -495,8 +496,8 @@ export function Athletes({ d, teams, team, onChanged, onTeams, openId, onOpen, o
                         ? <span className="text-muted small">None</span>
                         : <span title={injuryText(a.injuries)}><Badge color={a.injuries.some((i) => i.status === 'recovering') ? 'red' : 'amber'}>{a.injuries.length} listed</Badge></span>}
                   </td>
-                  <td>{a.totalSessions}</td>
-                  <td className="text-warn fw-semibold">{fmt(a.avgLoad)} AU</td>
+                  <td>{a.sessionsWk}<div className="sa-card-sub text-nowrap">{a.totalSessions} all time</div></td>
+                  <td className="text-warn fw-semibold">{a.avgLoad7 == null ? "—" : `${fmt(a.avgLoad7)} AU`}</td>
                   <td>{readinessEl(a.readiness)}</td><td><AccountAction athlete={a} onChanged={onChanged} /></td>
                   <td className="text-end">
                     <button className="sa-expand" aria-label={`Show details for ${a.name}`} onClick={open}>

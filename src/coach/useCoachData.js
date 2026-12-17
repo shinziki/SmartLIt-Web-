@@ -71,11 +71,15 @@ export function sessionEnded(s, now = Date.now()) {
 /** Derive everything the coach pages display from the raw Supabase rows. */
 export function derive({ athletes, sessions, metrics, injuries = [], progress = [] }, cfg = DEFAULT_SETTINGS) {
   const now = Date.now()
-  const stamp = (m) => new Date(m.completed_at || m.created_at).getTime()
-  const inRange = (m, from, to) => stamp(m) >= from && stamp(m) <= to
+  const weekMetrics = metrics.filter((m) => {
+    const time = Date.parse(m.completed_at || m.created_at)
+    return time <= now && manilaDaysAgo(time, now) < 7
+  })
 
   const roster = athletes.map((a) => {
     const mine = metrics.filter((m) => m.athlete_id === a.id)
+    const recent = weekMetrics.filter((m) => m.athlete_id === a.id)
+    const load7 = recent.reduce((sum, m) => sum + (+m.player_load_au || 0), 0)
     const rows = mine.map(toFatigueRow)
     // Calendar-day windows in Asia/Manila, the same ones ACWR uses (fatigue.js). acute and
     // chronic are daily averages (AU/day), as in the mobile app; load7 is the 7-day total.
@@ -98,10 +102,11 @@ export function derive({ athletes, sessions, metrics, injuries = [], progress = 
       short: `${a.firstName?.[0] || ''}. ${a.lastName}`,
       ini: initials(a),
       age: ageOf(a.birthdate),
-      sessionsWk: rows.filter((r) => r.t <= now && manilaDaysAgo(r.t, now) < cfg.acuteDays).length,
+      sessionsWk: recent.length,
+      avgLoad7: recent.length ? load7 / recent.length : null,
       totalSessions: mine.length,
       avgLoad: mine.length ? mine.reduce((s, m) => s + (+m.player_load_au || 0), 0) / mine.length : 0,
-      load7: win.acuteTotal, acute, chronic, acwr, baselineDays, trend, readiness: rd, fatigue,
+      load7, acute, chronic, acwr, baselineDays, trend, readiness: rd, fatigue,
       focus: fatigue.level === 'high' || fatigue.level === 'moderate'
         ? fatigue.recommendation
         : { 'High load': 'Reduce load', Elevated: 'Monitor closely', Undertraining: 'Build load gradually', 'No data': 'Record a session', 'Building baseline': `Building baseline (day ${baselineDays}/${cfg.chronicDays})` }[rd] || 'Normal progression',
@@ -134,12 +139,11 @@ export function derive({ athletes, sessions, metrics, injuries = [], progress = 
   // last 7 calendar days of team load
   const weekly = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(now - (6 - i) * DAY)
-    const key = dayKey(d)
-    const au = metrics.filter((m) => dayKey(m.completed_at || m.created_at) === key).reduce((s, m) => s + (+m.player_load_au || 0), 0)
-    return { day: d.toLocaleDateString('en-US', { weekday: 'short' }), au: round(au, 1) }
+    const au = weekMetrics.filter((m) => manilaDaysAgo(Date.parse(m.completed_at || m.created_at), now) === 6 - i)
+      .reduce((s, m) => s + (+m.player_load_au || 0), 0)
+    return { day: d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Manila' }), au: round(au, 1) }
   })
 
-  const weekMetrics = metrics.filter((m) => inRange(m, now - 7 * DAY, now))
   const withAcwr = roster.filter((r) => r.acwr != null)
   const teamAcwr = withAcwr.length ? withAcwr.reduce((s, r) => s + r.acwr, 0) / withAcwr.length : null
   const counts = { Undertraining: 0, Optimal: 0, Elevated: 0, 'High load': 0, 'Building baseline': 0, 'No data': 0 }
@@ -157,6 +161,7 @@ export function derive({ athletes, sessions, metrics, injuries = [], progress = 
 
   return {
     roster, weekly, counts, teamAcwr, alerts,
+    recordedSessions7: weekMetrics.length,
     avgSessionLoad: weekMetrics.length ? weekMetrics.reduce((s, m) => s + (+m.player_load_au || 0), 0) / weekMetrics.length : 0,
     activeWk: roster.filter((r) => r.sessionsWk > 0).length,
     flagged: roster.filter((r) => r.readiness === 'High load'),

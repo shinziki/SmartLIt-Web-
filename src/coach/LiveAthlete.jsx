@@ -106,9 +106,10 @@ export function liveViewDataOf(p, drills, now) {
     onWrist: p.live_on_wrist !== false,
     paused: !!p.live_paused,
     // Training right now, watch on the wrist: the heart and icons animate (like the phone)
-    live: running && p.live_on_wrist !== false,
+    live: running && p.live_on_wrist !== false && p.live_watch_connected !== false,
     playerLoadAU: Math.round((Number(p.player_load_au) || 0) * 10) / 10,
-    jumpsRejected: Number(p.jumps_rejected) || 0,
+    jumpsRejected: Number(p.jumps_rejected ?? detail?.jumpsRejected) || 0,
+    repsRejected: Number(detail?.repsRejected) || 0,
   }
 }
 
@@ -133,7 +134,7 @@ export function LiveSessionView({ data }) {
   const currentDrill = data.drills[data.drillIndex] ?? null
   const category = normalizeCategory(currentDrill?.category)
   const metrics = targetMetricsOf(currentDrill)
-  const tracksJumps = metrics.includes('jumps')
+  const rejected = data.jumpsRejected + data.repsRejected
   const minutes = Number(currentDrill?.durationMinutes) || 0
   const pct = Math.round(Math.min(1, data.drillSeconds / ((minutes || 10) * 60)) * 100)
   const zone = heartRateZone(data.heartRate)
@@ -201,7 +202,8 @@ export function LiveSessionView({ data }) {
   // Animated while live (as on the athlete's phone): the heart beats at the measured rate,
   // the other icons breathe
   const anim = data.live ? 'sa-lv-breathe' : ''
-  const beatMs = data.live ? Math.round(60000 / Math.min(200, Math.max(40, hrKnown ? data.heartRate : 67))) : undefined
+  const bpm = Math.min(200, Math.max(40, Math.round(data.heartRate / 5) * 5))
+  const beatMs = hrKnown ? Math.max(430, Math.round(60000 / bpm)) : 900
   const nextDrill = data.drills[data.drillIndex + 1] ?? null
 
   const hrNote = data.hrSensorOff ? 'heart rate off on the watch' : !data.onWrist ? 'watch off wrist' : data.heartRate <= 0 ? 'acquiring…' : `avg ${drill.avgHeartRate || '—'} · peak ${drill.peakHeartRate || '—'}`
@@ -210,7 +212,7 @@ export function LiveSessionView({ data }) {
     <>
       {/* Current drill */}
       <div className="sa-drill border-0 pt-0">
-        <span className="sa-drill-num">{data.drillIndex + 1}/{Math.max(1, data.drills.length)}</span>
+        <span className={`sa-drill-num ${anim}`}>{data.drillIndex + 1}/{Math.max(1, data.drills.length)}</span>
         <div className="flex-grow-1" style={{ minWidth: 0 }}>
           <div className="d-flex flex-wrap align-items-center gap-2">
             <span className="fw-semibold">{currentDrill?.name || 'Drill'}</span>
@@ -219,7 +221,10 @@ export function LiveSessionView({ data }) {
           </div>
           <div className="d-flex justify-content-between sa-card-sub mt-1">
             <span style={{ fontVariantNumeric: 'tabular-nums' }}>{clockOf(data.drillSeconds)}{minutes ? ` of ${minutes} min` : ''}</span>
-            {tracksJumps && data.jumpsRejected > 0 && <span className="text-warn fw-semibold">{data.jumpsRejected} jumps not counted</span>}
+            <span className={rejected ? 'text-warn fw-semibold' : ''}
+              title={`Session total: ${data.repsRejected} reps and ${data.jumpsRejected} jumps rejected`}>
+              Watch rejected <b>{rejected}</b>
+            </span>
           </div>
           {minutes > 0 && (
             <div className="progress sa-lv-progress mt-1" role="progressbar" aria-label="Drill time" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
